@@ -844,6 +844,8 @@ export const trackingAPI = {
   getLive: () => request('/tracking/live'),
   getHistory: (employeeId: string, date?: string) =>
     request(`/tracking/history/${employeeId}${date ? `?date=${date}` : ''}`),
+  getTimeline: (employeeId: string, date?: string) =>
+    request(`/tracking/timeline/${employeeId}${date ? `?date=${date}` : ''}`),
   updateSettings: (body: { enabled?: boolean; intervalMinutes?: number }) =>
     request('/tracking/settings', {
       method: 'PUT',

@@ -4,6 +4,7 @@ const Company = require("../models/Company");
 const Subscription = require("../models/Subscription");
 const User = require("../models/User");
 const Employee = require("../models/Employee");
+const Setting = require("../models/Setting");
 const { helpers: H } = require("./crmAccounts");
 const terms = require("./terms");
 const credits = require("../services/creditsService");
@@ -120,7 +121,7 @@ exports.list = async (search) => {
     .limit(500)
     .lean();
   const ids = companies.map((c) => c._id);
-  const [subs, emps, logins, tstat] = await Promise.all([
+  const [subs, emps, logins, tstat, liveSet, geoEmps] = await Promise.all([
     Subscription.find({ company: { $in: ids } }).lean(),
     Employee.aggregate([
       { $match: { company: { $in: ids }, status: "active" } },
@@ -131,7 +132,14 @@ exports.list = async (search) => {
       { $group: { _id: "$company", last: { $max: "$lastLogin" } } },
     ]),
     terms.stats(User, "company", ids),
+    Setting.find({ company: { $in: ids }, gpsLiveTrackingEnabled: true }).select("company").lean(),
+    Employee.aggregate([
+      { $match: { company: { $in: ids }, status: "active", geofenceAttendanceEnabled: true } },
+      { $group: { _id: "$company", n: { $sum: 1 } } },
+    ]),
   ]);
+  const live = new Set(liveSet.map((s) => String(s.company)));
+  const geo = Object.fromEntries(geoEmps.map((e) => [String(e._id), e.n]));
   const sub = Object.fromEntries(subs.map((s) => [String(s.company), s]));
   const emp = Object.fromEntries(emps.map((e) => [String(e._id), e.n]));
   const last = Object.fromEntries(logins.map((l) => [String(l._id), l.last]));
@@ -148,6 +156,11 @@ exports.list = async (search) => {
       usage: `${emp[String(c._id)] || 0} / ${s?.maxEmployees ?? "—"} employees`,
       lastLogin: last[String(c._id)],
       createdAt: c.createdAt,
+      features: [
+        s?.geoTracking && "Geo plan",
+        geo[String(c._id)] && `Geo-fence ${geo[String(c._id)]}`,
+        live.has(String(c._id)) && "Live tracking",
+      ].filter(Boolean),
       terms: terms.label(tstat[String(c._id)]),
       termsCount: tstat[String(c._id)]
         ? `${tstat[String(c._id)].done}/${tstat[String(c._id)].need}`

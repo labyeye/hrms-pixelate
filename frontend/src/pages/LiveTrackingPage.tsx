@@ -86,6 +86,27 @@ const startIcon = L.divIcon({
   html: `<div style="width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #024BAB"></div>`,
 });
 
+const stopIcon = (n: number) =>
+  L.divIcon({
+    className: "",
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+    html: `<div style="width:26px;height:26px;border-radius:50%;background:#DC2626;border:2px solid #fff;color:#fff;font:700 12px system-ui;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.4)">${n}</div>`,
+  });
+
+/** Numbers the stops and names each trip "Stop 1 → Stop 2". */
+function labelEvents(events: any[]) {
+  let n = 0;
+  const nos = events.map((e) => (e.type === "stop" ? ++n : 0));
+  return events.map((e, i) => {
+    if (e.type === "stop") return { ...e, no: nos[i] };
+    if (e.type !== "move") return e;
+    const prev = nos.slice(0, i).filter(Boolean).pop();
+    const next = nos.slice(i + 1).find(Boolean);
+    return { ...e, fromLabel: prev ? `Stop ${prev}` : "Start", toLabel: next ? `Stop ${next}` : "Latest point" };
+  });
+}
+
 /** Fits the map to all staff once, then to the selected route when one is picked. */
 function FitBounds({ points, fitKey }: { points: [number, number][]; fitKey: string }) {
   const map = useMap();
@@ -190,6 +211,9 @@ export default function LiveTrackingPage() {
   );
 
   const selected = located.find((l) => String(l.employee?._id) === selectedId);
+  const events = useMemo(() => labelEvents(timeline?.events || []), [timeline]);
+  const stops = events.filter((e) => e.type === "stop");
+  const stoppedMin = stops.reduce((s, e) => s + (e.minutes || 0), 0);
   const liveCount = located.filter((l) => freshness(l.lastLocation?.updatedAt) === "live").length;
 
   const fitPoints: [number, number][] = selected
@@ -400,6 +424,14 @@ export default function LiveTrackingPage() {
                     <Marker position={route[0]} icon={startIcon}>
                       <Tooltip>Start of duty</Tooltip>
                     </Marker>
+                    {stops.map((s) => (
+                      <Marker key={`stop-${s.no}`} position={[s.latitude, s.longitude]} icon={stopIcon(s.no)} zIndexOffset={500}>
+                        <Tooltip direction="top" offset={[0, -12]}>
+                          <b>Stop {s.no}</b> · {hhmm(s.from)}–{hhmm(s.to)} · {mins(s.minutes)}
+                          {s.address ? <><br />{s.address}</> : null}
+                        </Tooltip>
+                      </Marker>
+                    ))}
                   </>
                 )}
                 {located.map((item) => {
@@ -487,13 +519,14 @@ export default function LiveTrackingPage() {
                   month: "short",
                   year: "numeric",
                 })}{" "}
-                · {timeline.totalDistanceKm || 0} km · {timeline.pingCount} location points
+                · {timeline.totalDistanceKm || 0} km · {stops.length} stops ({mins(stoppedMin)}) ·{" "}
+                {timeline.pingCount} location points
               </p>
             </div>
-            {timeline.events?.length ? (
+            {events.length ? (
               <ol className="flex flex-col">
-                {timeline.events.map((e: any, i: number) => {
-                  const last = i === timeline.events.length - 1;
+                {events.map((e: any, i: number) => {
+                  const last = i === events.length - 1;
                   const icon =
                     e.type === "checkin" ? (
                       <LogIn className="w-3.5 h-3.5" />
@@ -528,7 +561,9 @@ export default function LiveTrackingPage() {
                         {e.type === "checkout" && <p className="text-sm font-bold">Checked out</p>}
                         {e.type === "move" && (
                           <p className="text-sm">
-                            <span className="font-bold">Travelled {e.km} km</span>{" "}
+                            <span className="font-bold">
+                              {e.fromLabel} → {e.toLabel}: {e.km} km
+                            </span>{" "}
                             <span className="text-muted-foreground">
                               {hhmm(e.from)} – {hhmm(e.to)}
                             </span>
@@ -537,7 +572,9 @@ export default function LiveTrackingPage() {
                         {e.type === "stop" && (
                           <>
                             <p className="text-sm">
-                              <span className="font-bold">Stopped {mins(e.minutes)}</span>{" "}
+                              <span className="font-bold">
+                                Stop {e.no} · stayed {mins(e.minutes)}
+                              </span>{" "}
                               <span className="text-muted-foreground">
                                 {hhmm(e.from)} – {hhmm(e.to)}
                               </span>

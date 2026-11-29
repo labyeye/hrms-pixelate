@@ -24,12 +24,53 @@ import { useNavigation } from '@react-navigation/native';
 import { trackingAPI } from '../api/api';
 import { C, useResponsive, tabletContainerStyle } from '../theme';
 
+const hhmm = (d?: string) =>
+  d ? new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+const mins = (n: number) => (n >= 60 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} min`);
+
+/** Numbers the stops and names each trip "Stop 1 → Stop 2" (same as web). */
+function labelEvents(events: any[]) {
+  let n = 0;
+  const nos = events.map(e => (e.type === 'stop' ? ++n : 0));
+  return events.map((e, i) => {
+    if (e.type === 'stop') return { ...e, no: nos[i] };
+    if (e.type !== 'move') return e;
+    const prev = nos.slice(0, i).filter(Boolean).pop();
+    const next = nos.slice(i + 1).find(Boolean);
+    return { ...e, fromLabel: prev ? `Stop ${prev}` : 'Start', toLabel: next ? `Stop ${next}` : 'Latest point' };
+  });
+}
+
+/** Google Maps directions: duty start → stops → latest point. Maps allows ~9 waypoints. */
+function routeUrl(route: [number, number][], stops: any[]) {
+  if (!route.length) return null;
+  const p = (a: number, b: number) => `${a},${b}`;
+  // ponytail: only first 9 stops become waypoints (Google URL limit)
+  const way = stops.slice(0, 9).map(s => p(s.latitude, s.longitude)).join('|');
+  const last = route[route.length - 1];
+  return `https://www.google.com/maps/dir/?api=1&origin=${p(route[0][0], route[0][1])}&destination=${p(last[0], last[1])}${way ? `&waypoints=${encodeURIComponent(way)}` : ''}&travelmode=driving`;
+}
+
 export default function LiveTrackingScreen() {
   const navigation = useNavigation<any>();
   const { isTablet } = useResponsive();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [trackedStaff, setTrackedStaff] = useState<any[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [tl, setTl] = useState<any>(null);
+
+  const toggle = async (id: string) => {
+    if (openId === id) return setOpenId(null);
+    setOpenId(id);
+    setTl(null);
+    try {
+      const res: any = await trackingAPI.getTimeline(id);
+      setTl(res?.data || { events: [] });
+    } catch {
+      setTl({ events: [] });
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -126,6 +167,68 @@ export default function LiveTrackingScreen() {
           </TouchableOpacity>
         ) : (
           <Text style={styles.noLocText}>Waiting for location fix...</Text>
+        )}
+
+        <TouchableOpacity onPress={() => toggle(String(emp?._id))} style={styles.tlToggle}>
+          <Text style={styles.tlToggleText}>
+            {openId === String(emp?._id) ? 'Hide day timeline' : 'View day timeline'}
+          </Text>
+        </TouchableOpacity>
+        {openId === String(emp?._id) && renderTimeline()}
+      </View>
+    );
+  };
+
+  const renderTimeline = () => {
+    if (!tl) return <ActivityIndicator color={C.primary} style={{ marginTop: 10 }} />;
+    const events = labelEvents(tl.events || []);
+    const stops = events.filter(e => e.type === 'stop');
+    const stopped = stops.reduce((s, e) => s + (e.minutes || 0), 0);
+    const url = routeUrl((tl.route || []).filter((p: any) => p[0] != null && p[1] != null), stops);
+    return (
+      <View style={{ marginTop: 10 }}>
+        <Text style={styles.tlSummary}>
+          {tl.totalDistanceKm || 0} km · {stops.length} stops ({mins(stopped)})
+        </Text>
+        {events.length === 0 && <Text style={styles.noLocText}>No movement recorded yet.</Text>}
+        {events.map((e, i) => (
+          <View key={i} style={styles.tlRow}>
+            <Text style={styles.tlTime}>{hhmm(e.at || e.from)}</Text>
+            <View style={[styles.tlDot, e.type === 'stop' && styles.tlDotStop]}>
+              {e.type === 'stop' && <Text style={styles.tlDotText}>{e.no}</Text>}
+            </View>
+            <View style={{ flex: 1 }}>
+              {e.type === 'checkin' && <Text style={styles.tlTitle}>Checked in</Text>}
+              {e.type === 'checkout' && <Text style={styles.tlTitle}>Checked out</Text>}
+              {e.type === 'move' && (
+                <Text style={styles.tlTitle}>
+                  {e.fromLabel} → {e.toLabel}: {e.km} km{' '}
+                  <Text style={styles.tlSub}>({hhmm(e.from)}–{hhmm(e.to)})</Text>
+                </Text>
+              )}
+              {e.type === 'stop' && (
+                <TouchableOpacity
+                  onPress={() =>
+                    Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${e.latitude},${e.longitude}`)
+                  }
+                >
+                  <Text style={styles.tlTitle}>
+                    Stop {e.no} · stayed {mins(e.minutes)}{' '}
+                    <Text style={styles.tlSub}>({hhmm(e.from)}–{hhmm(e.to)})</Text>
+                  </Text>
+                  <Text style={styles.tlSub}>
+                    {e.address || `${e.latitude.toFixed(5)}, ${e.longitude.toFixed(5)}`}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        ))}
+        {url && (
+          <TouchableOpacity style={styles.mapBtn} onPress={() => Linking.openURL(url)} activeOpacity={0.8}>
+            <ExternalLink size={14} color={C.white} />
+            <Text style={styles.mapBtnText}>Full route in Google Maps</Text>
+          </TouchableOpacity>
         )}
       </View>
     );
@@ -325,6 +428,16 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     textTransform: 'uppercase',
   },
+  tlToggle: { marginTop: 10, alignItems: 'center', paddingVertical: 6 },
+  tlToggleText: { color: C.primary, fontSize: 12, fontWeight: '600', textDecorationLine: 'underline' },
+  tlSummary: { fontSize: 12, fontWeight: '600', color: C.black, marginBottom: 8 },
+  tlRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 6, borderLeftWidth: 0 },
+  tlTime: { width: 52, fontSize: 11, color: '#4B5563', paddingTop: 2 },
+  tlDot: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#E5E7EB', borderWidth: 1, borderColor: C.black, alignItems: 'center', justifyContent: 'center' },
+  tlDotStop: { backgroundColor: '#DC2626' },
+  tlDotText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+  tlTitle: { fontSize: 12, color: C.black },
+  tlSub: { fontSize: 11, color: '#6B7280' },
   noLocText: {
     fontSize: 12,
     color: '#9CA3AF',
