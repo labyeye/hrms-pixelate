@@ -126,6 +126,7 @@ const GROUPS: { title: string; color: string; keys: string[] }[] = [
     color: '#FF751F',
     keys: [
       'AttendanceSettings',
+      'LiveTracking',
       'LateApprovals',
       'BiometricDevices',
       'NfcManager',
@@ -185,8 +186,9 @@ export default function MoreScreen({ navigation }: any) {
   const q = query.trim().toLowerCase();
   const visible = MENU_ITEMS.filter(
     item =>
-      (item.key !== 'Trash' && item.key !== 'Expenses') ||
-      TRASH_ROLES.includes(user?.role || ''), // Trash + company Expenses ledger: admin / HR only
+      ((item.key !== 'Trash' && item.key !== 'Expenses') ||
+        TRASH_ROLES.includes(user?.role || '')) && // Trash + company Expenses ledger: admin / HR only
+      (item.key !== 'LiveTracking' || !isEmployee), // backend: admin / HR / dept head only
   ).map(item => ({
     ...item,
     label:
