@@ -455,11 +455,21 @@ export default function PayrollPage() {
         employeeIds: selectedIds,
         force,
       });
+      // List anyone who was not (re)calculated, with the reason (e.g. already marked paid)
+      const skipped: { name?: string; reason?: string }[] = (res as any).skipped || [];
+      const skippedText = skipped.length
+        ? "\n\nNot processed:\n" +
+          skipped
+            .slice(0, 15)
+            .map((x) => `• ${x.name || "Employee"}: ${x.reason}`)
+            .join("\n") +
+          (skipped.length > 15 ? `\n…and ${skipped.length - 15} more` : "")
+        : "";
       setActionModal({
         show: true,
         type: "success",
         title: "Payroll Processed",
-        message: res.message || "Payroll processed successfully.",
+        message: (res.message || "Payroll processed successfully.") + skippedText,
       });
       setTimeout(() => {
         setProcessModal(false);

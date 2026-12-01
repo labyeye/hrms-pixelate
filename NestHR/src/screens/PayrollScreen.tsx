@@ -459,13 +459,27 @@ export default function PayrollScreen() {
   const doGenerate = async (force: boolean) => {
     setGenerating(true);
     try {
-      await payrollAPI.process({
+      const res: any = await payrollAPI.process({
         month: parseInt(genMonth, 10),
         year: parseInt(genYear, 10),
         force,
       });
       setShowGenModal(false);
       await load();
+      // List anyone who was not (re)calculated, with the reason (e.g. already marked paid)
+      const skipped: { name?: string; reason?: string }[] = res?.skipped || [];
+      Alert.alert(
+        force ? 'Payroll regenerated' : 'Payroll generated',
+        (res?.message || 'Done') +
+          (skipped.length
+            ? '\n\nNot processed:\n' +
+              skipped
+                .slice(0, 10)
+                .map(x => `• ${x.name || 'Employee'}: ${x.reason}`)
+                .join('\n') +
+              (skipped.length > 10 ? `\n…and ${skipped.length - 10} more` : '')
+            : ''),
+      );
     } catch (e: any) {
       Alert.alert('Error', e.message);
     } finally {

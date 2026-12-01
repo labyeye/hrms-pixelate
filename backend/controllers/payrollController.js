@@ -202,7 +202,7 @@ const processPayroll = asyncHandler(async (req, res) => {
   const empIdList = employees.map((e) => e._id);
   const [existingRows, attRows, txRows, loanRows] = await Promise.all([
     Payroll.find({ employee: { $in: empIdList }, month: m, year: y })
-      .select("employee")
+      .select("employee status")
       .lean(),
     Attendance.find({
       employee: { $in: empIdList },
@@ -230,12 +230,27 @@ const processPayroll = asyncHandler(async (req, res) => {
     return map;
   };
   const alreadyProcessed = new Set(existingRows.map((r) => String(r.employee)));
+  const existingStatus = new Map(existingRows.map((r) => [String(r.employee), r.status]));
+  const legacyIds = new Set(legacyLoanBlocked.map((po) => String(po.employee)));
   const attByEmp = groupByEmployee(attRows);
   const txByEmp = groupByEmployee(txRows);
   const loansByEmp = groupByEmployee(loanRows);
 
   for (const emp of employees) {
-    if (alreadyProcessed.has(String(emp._id))) continue;
+    if (alreadyProcessed.has(String(emp._id))) {
+      // Say why nobody was recalculated, instead of silently keeping the old payroll.
+      if (!legacyIds.has(String(emp._id))) {
+        skipped.push({
+          employee: emp._id,
+          name: `${emp.firstName} ${emp.lastName}`,
+          reason:
+            existingStatus.get(String(emp._id)) === "paid"
+              ? "Already marked paid, so it was not recalculated. Paid payrolls are never changed."
+              : "Payroll already exists for this month. Use Regenerate to recalculate it from the latest attendance.",
+        });
+      }
+      continue;
+    }
 
     const attendances = attByEmp.get(String(emp._id)) || [];
 
@@ -558,7 +573,9 @@ const processPayroll = asyncHandler(async (req, res) => {
   }
   res.json({
     success: true,
-    message: `${payrolls.length} payrolls processed`,
+    message: `${payrolls.length} payroll${payrolls.length === 1 ? "" : "s"} processed${
+      skipped.length ? `, ${skipped.length} skipped` : ""
+    }`,
     skipped,
   });
 });

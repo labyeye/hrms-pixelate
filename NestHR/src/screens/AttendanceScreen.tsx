@@ -56,7 +56,6 @@ import {
   ChevronDown,
   ChevronUp,
   Hourglass,
-  ScanFace,
 } from 'lucide-react-native';
 import AttendanceFacesModal, {
   AttendanceFaces,

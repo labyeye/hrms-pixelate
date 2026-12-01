@@ -305,8 +305,6 @@ export const dashboardAPI = {
     request(`/dashboard/payroll-summary?month=${month}&year=${year}`),
 };
 
-type PickedFile = { uri: string; type: string; name: string };
-
 export const employeeAPI = {
   // KYC scans (PAN / Aadhaar / Resume). Multipart, so it can't use the JSON request() helper.
   uploadDocuments: async (
