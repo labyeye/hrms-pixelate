@@ -1,40 +1,22 @@
 import { useEffect, useRef, useState } from "react";
+import { loadGoogle, onGoogleAuthFailure } from "@/lib/googleMaps";
 
 // Google Maps picker: search a place by name, click the map or drag the pin; shows the radius as a circle.
-// Needs VITE_GOOGLE_MAPS_KEY (Maps JavaScript API + Places API enabled, key restricted to our domains).
-export const GMAPS_KEY = (import.meta as any).env?.VITE_GOOGLE_MAPS_KEY as string | undefined;
-
-let loader: Promise<any> | null = null;
-function loadGoogle(): Promise<any> {
-  const w = window as any;
-  if (w.google?.maps?.places) return Promise.resolve(w.google);
-  if (!loader) {
-    loader = new Promise((resolve, reject) => {
-      const s = document.createElement("script");
-      s.src = `https://maps.googleapis.com/maps/api/js?key=${GMAPS_KEY}&libraries=places`;
-      s.async = true;
-      s.onload = () => resolve(w.google);
-      s.onerror = () => { loader = null; reject(new Error("Google Maps failed to load")); };
-      document.head.appendChild(s);
-    });
-  }
-  return loader;
-}
-
 type Props = { lat: string; lng: string; radius: string; onChange: (lat: string, lng: string) => void };
 
 export default function GeofencePicker({ lat, lng, radius, onChange }: Props) {
   const mapEl = useRef<HTMLDivElement>(null);
-  const inputEl = useRef<HTMLInputElement>(null);
+  const searchEl = useRef<HTMLDivElement>(null);
   const g = useRef<{ map?: any; marker?: any; circle?: any }>({});
   const cb = useRef(onChange);
   cb.current = onChange;
   const [err, setErr] = useState("");
+  const [searchErr, setSearchErr] = useState("");
 
   useEffect(() => {
     let dead = false;
     loadGoogle().then((google) => {
-      if (dead || !mapEl.current || !inputEl.current) return;
+      if (dead || !mapEl.current || !searchEl.current) return;
       const la = parseFloat(lat), ln = parseFloat(lng);
       const has = !isNaN(la) && !isNaN(ln);
       const center = has ? { lat: la, lng: ln } : { lat: 28.6139, lng: 77.209 };
@@ -49,15 +31,25 @@ export default function GeofencePicker({ lat, lng, radius, onChange }: Props) {
       };
       map.addListener("click", (e: any) => set({ lat: e.latLng.lat(), lng: e.latLng.lng() }));
       marker.addListener("dragend", (e: any) => set({ lat: e.latLng.lat(), lng: e.latLng.lng() }));
-      const ac = new google.maps.places.Autocomplete(inputEl.current, { fields: ["geometry", "name"] });
-      ac.addListener("place_changed", () => {
-        const loc = ac.getPlace()?.geometry?.location;
-        if (!loc) return;
-        const p = { lat: loc.lat(), lng: loc.lng() };
-        map.setCenter(p); map.setZoom(17); set(p);
+      const ac = new google.maps.places.PlaceAutocompleteElement({ includedRegionCodes: ["in"] });
+      ac.style.width = "100%";
+      ac.style.colorScheme = "light";
+      ac.addEventListener("gmp-select", async (e: any) => {
+        try {
+          const place = e.placePrediction.toPlace();
+          await place.fetchFields({ fields: ["location"] });
+          if (dead || !place.location) return;
+          const p = { lat: place.location.lat(), lng: place.location.lng() };
+          map.setCenter(p); map.setZoom(17); set(p);
+        } catch {
+          if (!dead) setSearchErr("Could not get this place. Try again, or click the map.");
+        }
       });
-    }).catch((e) => setErr(e.message));
-    return () => { dead = true; };
+      ac.addEventListener("gmp-error", () => setSearchErr("Place search is not working. Click the map instead."));
+      searchEl.current.replaceChildren(ac);
+    }).catch((e) => { if (!dead) setErr(e.message); });
+    const off = onGoogleAuthFailure(() => setErr("Google Maps rejected the API key. Type the coordinates instead."));
+    return () => { dead = true; off(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -77,8 +69,8 @@ export default function GeofencePicker({ lat, lng, radius, onChange }: Props) {
   return (
     <div className="mb-3">
       <label className="text-xs font-bold uppercase tracking-wider block mb-1">Find office on Google Maps</label>
-      <input ref={inputEl} placeholder="Search office name or address" onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
-        className="border-2 border-black w-full px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#024BAB]/30 mb-2" />
+      <div ref={searchEl} className="border-2 border-black w-full mb-2" />
+      {searchErr && <p className="text-xs text-red-600 mb-2">{searchErr}</p>}
       <div ref={mapEl} className="border-2 border-black w-full h-64" />
       <p className="text-[11px] text-muted-foreground mt-1">Search, or click the map / drag the pin to the exact spot. The blue circle is the allowed radius.</p>
     </div>

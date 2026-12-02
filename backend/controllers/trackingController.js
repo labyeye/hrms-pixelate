@@ -1,3 +1,5 @@
+const { liveAddress, searchPlaces } = require("../utils/googleMaps");
+const { roadRoute } = require("../utils/roadRoute");
 const LocationLog = require("../models/LocationLog");
 const Employee = require("../models/Employee");
 const Setting = require("../models/Setting");
@@ -241,7 +243,7 @@ exports.getEmployeeRouteHistory = async (req, res) => {
 // GET /api/tracking/timeline/:employeeId?date=YYYY-MM-DD
 // The day as a story: check-in, each place they stopped (with address), each trip between stops, check-out.
 const STOP_RADIUS_KM = 0.12; // points within 120 m of each other count as one place
-const STOP_MIN_MS = 8 * 60 * 1000; // staying 8+ minutes counts as a stop
+const STOP_MIN_MS = 5 * 60 * 1000; // staying 5+ minutes counts as a stop
 
 function buildTimeline(pings) {
   const pts = pings
@@ -318,6 +320,19 @@ function buildTimeline(pings) {
   return merged;
 }
 
+// Points worth drawing: skips weak GPS fixes and the small wobble of a phone that is standing still.
+function cleanPath(pings) {
+  const out = [];
+  const pts = pings
+    .filter((p) => p.latitude != null && p.longitude != null && !(p.accuracy > 100))
+    .sort((a, b) => new Date(a.recordedAt) - new Date(b.recordedAt));
+  for (const p of pts) {
+    const prev = out[out.length - 1];
+    if (!prev || getDistanceKm(prev[0], prev[1], p.latitude, p.longitude) >= 0.03) out.push([p.latitude, p.longitude]);
+  }
+  return out;
+}
+
 exports.getEmployeeTimeline = async (req, res) => {
   try {
     const companyId = req.user.company;
@@ -340,11 +355,21 @@ exports.getEmployeeTimeline = async (req, res) => {
     const att = await Attendance.findOne({ employee: employeeId, date: day }).select("checkIn checkOut status");
 
     const events = buildTimeline(log?.pings || []);
-    // Name up to 8 stops (free OpenStreetMap lookup: about 1 per second, cached after the first time)
-    const { reverseGeocode } = require("../utils/geocode");
-    for (const e of events.filter((x) => x.type === "stop").slice(0, 8)) {
-      e.address = await reverseGeocode(e.latitude, e.longitude);
-    }
+    // Name up to 8 stops (Google, or OpenStreetMap when Google is unavailable)
+    await Promise.all(
+      events
+        .filter((x) => x.type === "stop")
+        .slice(0, 8)
+        .map(async (e) => {
+          e.address = await liveAddress(e.latitude, e.longitude);
+        }),
+    );
+    const gps = cleanPath(log?.pings || []);
+    const [route, startAddress, endAddress] = await Promise.all([
+      log ? roadRoute(String(log._id), gps) : [],
+      gps.length ? liveAddress(...gps[0]) : null,
+      gps.length ? liveAddress(...gps[gps.length - 1]) : null,
+    ]);
     if (att?.checkIn) events.unshift({ type: "checkin", at: att.checkIn });
     if (att?.checkOut) events.push({ type: "checkout", at: att.checkOut });
 
@@ -357,7 +382,12 @@ exports.getEmployeeTimeline = async (req, res) => {
         pingCount: log?.pings?.length || 0,
         firstPingAt: log?.pings?.[0]?.recordedAt || null,
         lastPingAt: log?.lastLocation?.updatedAt || null,
-        route: (log?.pings || []).map((p) => [p.latitude, p.longitude]),
+        route,
+        start: gps.length ? { latitude: gps[0][0], longitude: gps[0][1], address: startAddress } : null,
+        end: gps.length
+          ? { latitude: gps[gps.length - 1][0], longitude: gps[gps.length - 1][1], address: endAddress }
+          : null,
+        onDuty: !!att?.checkIn && !att?.checkOut,
         events,
       },
     });
@@ -407,3 +437,17 @@ exports.updateTrackingSettings = async (req, res) => {
   }
 };
 
+
+// GET /api/tracking/places?q=
+// Place search for choosing an office location (keeps the Google key out of the app)
+exports.findPlaces = async (req, res) => {
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  if (q.length < 2 || q.length > 200) {
+    return res.status(400).json({ success: false, message: "Enter 2 to 200 characters" });
+  }
+  try {
+    res.json({ success: true, data: await searchPlaces(q) });
+  } catch {
+    res.status(502).json({ success: false, message: "Place search is unavailable" });
+  }
+};

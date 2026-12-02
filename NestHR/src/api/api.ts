@@ -840,6 +840,8 @@ export const trackingAPI = {
   }) =>
     request('/tracking/ping', { method: 'POST', body: JSON.stringify(body) }),
   getLive: () => request('/tracking/live'),
+  findPlaces: (q: string) =>
+    request(`/tracking/places?q=${encodeURIComponent(q)}`),
   getHistory: (employeeId: string, date?: string) =>
     request(`/tracking/history/${employeeId}${date ? `?date=${date}` : ''}`),
   getTimeline: (employeeId: string, date?: string) =>

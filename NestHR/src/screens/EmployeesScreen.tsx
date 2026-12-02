@@ -88,6 +88,7 @@ import {
 import { launchImageLibrary, launchCamera } from 'react-native-image-picker';
 import {
   employeeAPI,
+  trackingAPI,
   departmentAPI,
   shiftAPI,
   transactionAPI,
@@ -439,7 +440,7 @@ export default function EmployeesScreen() {
   const [placeQuery, setPlaceQuery] = useState('');
   const [placeResults, setPlaceResults] = useState<any[]>([]);
   const [placeBusy, setPlaceBusy] = useState(false);
-  // Accepts a Google Maps link / "lat,lng" (exact) or a place name / address (OpenStreetMap search).
+  // Accepts a Google Maps link / "lat,lng" (exact) or a place name / address (Google search through our server).
   const findPlace = async () => {
     const q = placeQuery.trim();
     if (!q) return;
@@ -455,12 +456,8 @@ export default function EmployeesScreen() {
     }
     setPlaceBusy(true);
     try {
-      const r = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=in&q=${encodeURIComponent(
-          q,
-        )}`,
-      );
-      const list = await r.json();
+      const res: any = await trackingAPI.findPlaces(q);
+      const list = res?.data;
       setPlaceResults(Array.isArray(list) ? list : []);
       if (!Array.isArray(list) || list.length === 0)
         Alert.alert('Not found', 'No matching place. Try a fuller address.');

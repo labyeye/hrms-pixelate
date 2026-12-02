@@ -1,4 +1,5 @@
-import GeofencePicker, { GMAPS_KEY } from "@/components/common/GeofencePicker";
+import GeofencePicker from "@/components/common/GeofencePicker";
+import { GMAPS_KEY } from "@/lib/googleMaps";
 import { useState, useEffect, useCallback, useRef } from "react";
 import nesthrlogo from "../../assets/nesthr.png";
 import { writeSheet, readRows } from "@/lib/sheets";

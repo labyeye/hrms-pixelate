@@ -1,4 +1,5 @@
 const express = require("express");
+const rateLimit = require("express-rate-limit");
 const router = express.Router();
 const trackingController = require("../controllers/trackingController");
 const { protect, authorize } = require("../middleware/auth");
@@ -23,6 +24,20 @@ router.get(
 
 // Day timeline: check-in, stops with addresses, trips, check-out
 router.get("/timeline/:employeeId", protect, trackingController.getEmployeeTimeline);
+
+// Office place search. Google bills per search, so each user is limited.
+router.get(
+  "/places",
+  protect,
+  authorize("super_admin", "hr_manager"),
+  rateLimit({
+    windowMs: 60_000,
+    max: 30,
+    keyGenerator: (req) => String(req.user._id),
+    message: { success: false, message: "Too many searches. Wait a minute and try again." },
+  }),
+  trackingController.findPlaces,
+);
 
 // Add-on configuration settings
 router.put(

@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { MapContainer, TileLayer, Marker, Polyline, Tooltip, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import GoogleLiveMap from "@/components/common/GoogleLiveMap";
+import { GMAPS_KEY } from "@/lib/googleMaps";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { trackingAPI } from "@/services/api";
 import { useToast } from "@/hooks/use-toast";
@@ -22,7 +24,7 @@ import {
   Car,
 } from "lucide-react";
 
-const POLL_MS = 15_000;
+const POLL_MS = 5_000;
 const LIVE_MS = 2 * 60_000; // updated in the last 2 min = live
 const STALE_MS = 15 * 60_000; // older than 15 min = signal lost
 
@@ -122,6 +124,9 @@ function FitBounds({ points, fitKey }: { points: [number, number][]; fitKey: str
 
 export default function LiveTrackingPage() {
   const { toast } = useToast();
+  // Without a working Google key the page uses the OpenStreetMap map
+  const [useGoogle, setUseGoogle] = useState(!!GMAPS_KEY);
+  const googleFailed = useCallback(() => setUseGoogle(false), []);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [logs, setLogs] = useState<any[]>([]);
@@ -131,6 +136,7 @@ export default function LiveTrackingPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [route, setRoute] = useState<[number, number][]>([]);
   const [timeline, setTimeline] = useState<any>(null);
+  const wanted = useRef("");
   const [date, setDate] = useState(todayStr());
   const isToday = date === todayStr();
   const [, setTick] = useState(0);
@@ -157,11 +163,11 @@ export default function LiveTrackingPage() {
     async (employeeId: string) => {
       try {
         const res: any = await trackingAPI.getTimeline(employeeId, date);
+        if (wanted.current !== `${employeeId}|${date}`) return; // another person or day was picked meanwhile
         setRoute((res?.data?.route || []).filter((p: any) => p[0] != null && p[1] != null));
         setTimeline(res?.data || null);
       } catch {
-        setRoute([]);
-        setTimeline(null);
+        // keep what is on screen; the next update tries again
       }
     },
     [date],
@@ -181,6 +187,15 @@ export default function LiveTrackingPage() {
     };
   }, [load, isToday]);
 
+  const selectedSeenAt = logs.find((l) => String(l.employee?._id) === selectedId)?.lastLocation?.updatedAt;
+
+  // Clear the old trail as soon as another person or day is picked
+  useEffect(() => {
+    wanted.current = `${selectedId}|${date}`;
+    setRoute([]);
+    setTimeline(null);
+  }, [selectedId, date]);
+
   // Keep the selected person's trail and timeline growing as new points arrive.
   useEffect(() => {
     if (!selectedId) {
@@ -189,7 +204,7 @@ export default function LiveTrackingPage() {
       return;
     }
     loadTimeline(selectedId);
-  }, [selectedId, logs, loadTimeline]);
+  }, [selectedId, selectedSeenAt, loadTimeline]);
 
   const located = useMemo(
     () => logs.filter((l) => l.lastLocation?.latitude != null && l.lastLocation?.longitude != null),
@@ -406,6 +421,48 @@ export default function LiveTrackingPage() {
 
             {/* Map */}
             <div className="border-2 border-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] relative h-[480px] lg:h-[620px]">
+              {useGoogle ? (
+                <GoogleLiveMap
+                  staff={located.map((item) => {
+                    const id = String(item.employee?._id);
+                    const f = freshness(item.lastLocation?.updatedAt, !isToday);
+                    return {
+                      id,
+                      lat: item.lastLocation.latitude,
+                      lng: item.lastLocation.longitude,
+                      label: initials(item.employee),
+                      moving: f === "live" && (item.lastLocation?.speed ?? 0) > 1,
+                      color: COLORS[f],
+                      title: `${item.employee?.firstName || ""} ${item.employee?.lastName || ""} · ${ago(item.lastLocation?.updatedAt)}`,
+                    };
+                  })}
+                  route={selected ? route : []}
+                  ends={
+                    selected && timeline?.start && timeline?.end
+                      ? {
+                          a: { lat: timeline.start.latitude, lng: timeline.start.longitude, title: `A · Start\n${timeline.start.address || ""}` },
+                          // while on duty the moving pin is the latest point, so B appears once the day is over
+                          b:
+                            isToday && timeline.onDuty
+                              ? null
+                              : { lat: timeline.end.latitude, lng: timeline.end.longitude, title: `B · End\n${timeline.end.address || ""}` },
+                        }
+                      : null
+                  }
+                  stops={stops.map((s) => ({
+                    no: s.no,
+                    stay: mins(s.minutes),
+                    lat: s.latitude,
+                    lng: s.longitude,
+                    title: `Stop ${s.no} · ${hhmm(s.from)}–${hhmm(s.to)} · ${mins(s.minutes)}${s.address ? `\n${s.address}` : ""}`,
+                  }))}
+                  selectedId={selectedId}
+                  onSelect={setSelectedId}
+                  fitPoints={fitPoints}
+                  fitKey={fitKey}
+                  onFail={googleFailed}
+                />
+              ) : (
               <MapContainer
                 center={[20.5937, 78.9629]}
                 zoom={5}
@@ -456,6 +513,7 @@ export default function LiveTrackingPage() {
                   );
                 })}
               </MapContainer>
+              )}
 
               {selected && (
                 <div className="absolute top-3 right-3 z-[1000] w-72 border-2 border-black bg-white p-4 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]">
@@ -523,6 +581,27 @@ export default function LiveTrackingPage() {
                 {timeline.pingCount} location points
               </p>
             </div>
+            {timeline.start && timeline.end && (
+              <div className="grid sm:grid-cols-2 gap-3 mb-5 text-xs">
+                {[
+                  ["A", "Start", timeline.start, timeline.firstPingAt, "#16A34A"],
+                  ["B", isToday && timeline.onDuty ? "Now" : "End", timeline.end, timeline.lastPingAt, "#DC2626"],
+                ].map(([letter, label, p, at, color]: any) => (
+                  <div key={letter} className="flex gap-3 items-start border-2 border-black p-3">
+                    <span className="w-7 h-7 shrink-0 rounded-full text-white font-bold flex items-center justify-center" style={{ background: color }}>
+                      {letter}
+                    </span>
+                    <span>
+                      <b>{label} · {hhmm(at)}</b>
+                      <br />
+                      <span className="text-muted-foreground">
+                        {p.address || `${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}`}
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             {events.length ? (
               <ol className="flex flex-col">
                 {events.map((e: any, i: number) => {
@@ -565,7 +644,8 @@ export default function LiveTrackingPage() {
                               {e.fromLabel} → {e.toLabel}: {e.km} km
                             </span>{" "}
                             <span className="text-muted-foreground">
-                              {hhmm(e.from)} – {hhmm(e.to)}
+                              {hhmm(e.from)} – {hhmm(e.to)} ·{" "}
+                              {mins(Math.max(1, Math.round((+new Date(e.to) - +new Date(e.from)) / 60000)))}
                             </span>
                           </p>
                         )}

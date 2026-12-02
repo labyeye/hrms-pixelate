@@ -15,8 +15,8 @@ import { trackingAPI } from '../api/api';
  *   As soon as it answers "not on duty", tracking stops by itself.
  */
 
-const MIN_DISTANCE_M = 50;
-const MIN_GAP_MS = 15_000; // never send more often than this
+const MIN_DISTANCE_M = 35; // keep above 30: the server ignores shorter moves when adding up km
+const MIN_GAP_MS = 8_000; // never send more often than this
 const HEARTBEAT_MS = 60_000; // send even when not moving
 
 let running = false;
@@ -123,9 +123,9 @@ function startWatching() {
     {
       enableHighAccuracy: true,
       distanceFilter: MIN_DISTANCE_M,
-      interval: 20_000,
+      interval: 10_000,
       fastestInterval: MIN_GAP_MS,
-      maximumAge: 10_000,
+      maximumAge: 5_000,
     } as any,
   );
   heartbeat = setInterval(() => {
