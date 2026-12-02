@@ -28,6 +28,14 @@ import { C, useResponsive, tabletContainerStyle } from '../theme';
 
 const POLL_MS = 5000;
 
+/** How fresh the last location is (same limits as web). */
+function signal(updatedAt?: string) {
+  const age = Date.now() - new Date(updatedAt || 0).getTime();
+  if (age <= 2 * 60_000) return { live: true, label: 'LIVE', color: '#16A34A' };
+  if (age <= 15 * 60_000) return { live: false, label: 'DELAYED', color: '#F59E0B' };
+  return { live: false, label: 'NO SIGNAL', color: '#9CA3AF' };
+}
+
 const hhmm = (d?: string) =>
   d ? new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
 const mins = (n: number) => (n >= 60 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} min`);
@@ -60,6 +68,7 @@ export default function LiveTrackingScreen() {
   const { isTablet } = useResponsive();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [trackedStaff, setTrackedStaff] = useState<any[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [tl, setTl] = useState<any>(null);
@@ -73,8 +82,9 @@ export default function LiveTrackingScreen() {
     try {
       const res = await trackingAPI.getLive();
       setTrackedStaff(res.data || []);
+      setOffline(false);
     } catch {
-      // Ignore load error
+      setOffline(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -114,8 +124,7 @@ export default function LiveTrackingScreen() {
   const mapStaff = trackedStaff
     .filter(t => t.lastLocation?.latitude != null && t.lastLocation?.longitude != null)
     .map(t => {
-      const age = Date.now() - new Date(t.lastLocation.updatedAt || 0).getTime();
-      const live = age <= 2 * 60_000;
+      const st = signal(t.lastLocation.updatedAt);
       const e = t.employee;
       return {
         id: String(e?._id),
@@ -123,8 +132,8 @@ export default function LiveTrackingScreen() {
         lng: t.lastLocation.longitude,
         label: `${e?.firstName?.[0] || ''}${e?.lastName?.[0] || ''}`.toUpperCase() || '?',
         name: `${e?.firstName || ''} ${e?.lastName || ''}`.trim() || 'Employee',
-        color: live ? '#16A34A' : age <= 15 * 60_000 ? '#F59E0B' : '#9CA3AF',
-        moving: live && (t.lastLocation.speed ?? 0) > 1,
+        color: st.color,
+        moving: st.live && (t.lastLocation.speed ?? 0) > 1,
       };
     });
   const mapStops = labelEvents(tl?.events || []).filter(e => e.type === 'stop');
@@ -146,6 +155,7 @@ export default function LiveTrackingScreen() {
   const renderItem = ({ item }: { item: any }) => {
     const emp = item.employee;
     const loc = item.lastLocation;
+    const st = signal(loc?.updatedAt);
     const empName = emp ? `${emp.firstName} ${emp.lastName}` : 'Employee';
     const timeStr = loc?.updatedAt
       ? new Date(loc.updatedAt).toLocaleTimeString([], {
@@ -168,8 +178,8 @@ export default function LiveTrackingScreen() {
             </Text>
           </View>
           <View style={styles.liveBadge}>
-            <View style={styles.liveDot} />
-            <Text style={styles.liveText}>ON DUTY</Text>
+            <View style={[styles.liveDot, { backgroundColor: st.color }]} />
+            <Text style={styles.liveText}>{st.label}</Text>
           </View>
         </View>
 
@@ -298,6 +308,14 @@ export default function LiveTrackingScreen() {
         </Text>
       </View>
 
+      {offline && !loading && (
+        <TouchableOpacity style={styles.offline} onPress={load}>
+          <Text style={styles.offlineText}>
+            Could not update. The locations shown may be old. Tap to try again.
+          </Text>
+        </TouchableOpacity>
+      )}
+
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={C.primary} />
@@ -382,6 +400,8 @@ const styles = StyleSheet.create({
     color: '#1E40AF',
     flex: 1,
   },
+  offline: { backgroundColor: '#FEF3C7', paddingHorizontal: 16, paddingVertical: 10 },
+  offlineText: { fontSize: 12, color: '#92400E' },
   mapBox: { height: '45%', borderBottomWidth: 2, borderColor: C.black },
   card: {
     backgroundColor: C.white,
@@ -425,9 +445,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#F3F4F6',
     borderWidth: 1,
-    borderColor: '#86EFAC',
+    borderColor: '#D1D5DB',
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -441,7 +461,7 @@ const styles = StyleSheet.create({
   liveText: {
     fontSize: 9,
     fontWeight: '600',
-    color: '#166534',
+    color: C.black,
     letterSpacing: 0.5,
   },
   metaRow: {

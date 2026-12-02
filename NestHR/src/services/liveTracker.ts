@@ -22,13 +22,17 @@ const HEARTBEAT_MS = 60_000; // send even when not moving
 let running = false;
 let watchId: number | null = null;
 let heartbeat: any = null;
-let last: {
+type Fix = {
   latitude: number;
   longitude: number;
   accuracy: number;
   speed: number | null;
-} | null = null;
-let lastSentAt = 0;
+  recordedAt: string;
+};
+// Points wait here until the server has them, so a network gap leaves no hole in the route.
+let queue: Fix[] = [];
+const MAX_QUEUE = 1000;
+let lastFixAt = 0;
 let sending = false;
 let stopResolver: (() => void) | null = null;
 
@@ -77,60 +81,76 @@ export async function requestBackgroundLocationPermission(): Promise<boolean> {
   return true;
 }
 
-/** Sends one location. Returns false when the server says the employee is not on duty. */
-async function send(force = false): Promise<boolean> {
-  if (!last || sending) return true;
-  const now = Date.now();
-  if (!force && now - lastSentAt < MIN_GAP_MS) return true;
+/** Sends the waiting points, oldest first. Returns false when the server says the employee is not on duty. */
+async function flush(): Promise<boolean> {
+  if (sending) return true;
   sending = true;
   try {
-    const res: any = await trackingAPI.ping({
-      latitude: last.latitude,
-      longitude: last.longitude,
-      accuracy: last.accuracy,
-      speed: last.speed ?? undefined,
-      recordedAt: new Date().toISOString(),
-    });
-    lastSentAt = now;
-    const active =
-      res?.trackingEnabled !== false && res?.data?.dutyActive !== false;
-    const offDuty = res?.dutyActive === false;
-    return active && !offDuty;
+    while (running && queue.length) {
+      const fix = queue[0];
+      const res: any = await trackingAPI.ping({
+        ...fix,
+        speed: fix.speed ?? undefined,
+      });
+      if (
+        res?.trackingEnabled === false ||
+        res?.dutyActive === false ||
+        res?.data?.dutyActive === false
+      ) {
+        return false;
+      }
+      if (queue[0] === fix) queue.shift();
+    }
+    return true;
   } catch {
-    return true; // network blip: keep going, try again on the next fix
+    return true; // network blip: the points stay in the queue for the next try
   } finally {
     sending = false;
   }
 }
 
+function onFix(pos: any) {
+  if (!running || !Number.isFinite(pos?.coords?.latitude) || !Number.isFinite(pos?.coords?.longitude)) return;
+  const now = Date.now();
+  if (now - lastFixAt < MIN_GAP_MS) return;
+  lastFixAt = now;
+  queue.push({
+    latitude: pos.coords.latitude,
+    longitude: pos.coords.longitude,
+    accuracy: pos.coords.accuracy,
+    speed:
+      pos.coords.speed != null && pos.coords.speed >= 0
+        ? pos.coords.speed
+        : null,
+    recordedAt: new Date(now).toISOString(),
+  });
+  if (queue.length > MAX_QUEUE) queue.shift();
+  flush().then(ok => {
+    if (!ok) stopLiveTracking();
+  });
+}
+
 function startWatching() {
-  watchId = Geolocation.watchPosition(
-    pos => {
-      last = {
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-        accuracy: pos.coords.accuracy,
-        speed:
-          pos.coords.speed != null && pos.coords.speed >= 0
-            ? pos.coords.speed
-            : null,
-      };
-      send().then(ok => {
+  watchId = Geolocation.watchPosition(onFix, () => {}, {
+    enableHighAccuracy: true,
+    distanceFilter: MIN_DISTANCE_M,
+    interval: 10_000,
+    fastestInterval: MIN_GAP_MS,
+    maximumAge: 5_000,
+  } as any);
+  // Standing still gives no new fix, so ask for a real one. If GPS is off nothing is sent
+  // and the map correctly shows "signal lost".
+  heartbeat = setInterval(() => {
+    if (Date.now() - lastFixAt < HEARTBEAT_MS - 5_000) {
+      flush().then(ok => {
         if (!ok) stopLiveTracking();
       });
-    },
-    () => {},
-    {
+      return;
+    }
+    Geolocation.getCurrentPosition(onFix, () => {}, {
       enableHighAccuracy: true,
-      distanceFilter: MIN_DISTANCE_M,
-      interval: 10_000,
-      fastestInterval: MIN_GAP_MS,
-      maximumAge: 5_000,
-    } as any,
-  );
-  heartbeat = setInterval(() => {
-    send(true).then(ok => {
-      if (!ok) stopLiveTracking();
+      timeout: 20_000,
+      maximumAge: 10_000,
     });
   }, HEARTBEAT_MS);
 }
@@ -154,7 +174,8 @@ const androidTask = async () => {
 export async function startLiveTracking() {
   if (running) return;
   running = true;
-  lastSentAt = 0;
+  queue = [];
+  lastFixAt = 0;
   if (Platform.OS === 'android') {
     try {
       await BackgroundService.start(androidTask, {
@@ -178,7 +199,7 @@ export async function startLiveTracking() {
 export async function stopLiveTracking() {
   if (!running) return;
   running = false;
-  last = null;
+  queue = [];
   if (stopResolver) {
     stopResolver();
     stopResolver = null;

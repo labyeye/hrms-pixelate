@@ -7,6 +7,20 @@ const Company = require("../models/Company");
 const Subscription = require("../models/Subscription");
 const Attendance = require("../models/Attendance");
 
+// Calendar day in India; plain UTC puts 00:00-05:30 on the previous day
+const dayOf = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+// The latest address of a moving person is looked up at most once a minute
+const endCache = new Map();
+async function latestAddress(id, lat, lng) {
+  const hit = endCache.get(id);
+  if (hit && (Date.now() - hit.at < 60_000 || (hit.lat === lat && hit.lng === lng))) return hit.address;
+  const address = await liveAddress(lat, lng);
+  if (endCache.size > 2000) endCache.clear();
+  endCache.set(id, { at: Date.now(), lat, lng, address });
+  return address;
+}
+
 // Haversine formula to compute distance between two coords in kilometers
 function getDistanceKm(lat1, lon1, lat2, lon2) {
   const R = 6371; // Earth radius in km
@@ -26,10 +40,17 @@ function getDistanceKm(lat1, lon1, lat2, lon2) {
 // Called periodically by the mobile app during work hours
 exports.recordPing = async (req, res) => {
   try {
-    const { latitude, longitude, accuracy, speed, battery, recordedAt } = req.body;
-    if (latitude == null || longitude == null) {
+    const { latitude, longitude, recordedAt } = req.body;
+    if (
+      !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+      Math.abs(latitude) > 90 || Math.abs(longitude) > 180
+    ) {
       return res.status(400).json({ success: false, message: "Coordinates required" });
     }
+    const num = (v) => (Number.isFinite(v) ? v : null);
+    const accuracy = num(req.body.accuracy);
+    const speed = num(req.body.speed);
+    const battery = num(req.body.battery);
 
     const companyId = req.user.company;
     let employeeId = req.user.employee;
@@ -65,7 +86,6 @@ exports.recordPing = async (req, res) => {
 
     // Duty-Hour Guard: check if employee has checked in and not yet checked out today
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
 
     // Attendance has no company field (the employee already scopes it), and check-in stores the row
     // at server-local midnight — match it the same way the attendance controller does.
@@ -89,13 +109,19 @@ exports.recordPing = async (req, res) => {
       });
     }
 
-    const pingTime = recordedAt ? new Date(recordedAt) : now;
+    // Points saved while offline arrive late with their own time; a wrong phone clock falls back to now
+    let pingTime = recordedAt ? new Date(recordedAt) : now;
+    if (Number.isNaN(+pingTime) || pingTime > now) pingTime = now;
+    if (+pingTime < +new Date(attendance.checkIn) - 60_000) {
+      return res.json({ success: true, data: { dutyActive: true, skipped: true } });
+    }
+    const todayStr = dayOf(pingTime);
     const newPing = {
       latitude,
       longitude,
-      accuracy: accuracy || null,
-      speed: speed || null,
-      battery: battery != null ? battery : null,
+      accuracy,
+      speed,
+      battery,
       recordedAt: pingTime,
     };
 
@@ -106,7 +132,9 @@ exports.recordPing = async (req, res) => {
     });
 
     let additionalDist = 0;
-    if (log && log.lastLocation?.latitude && log.lastLocation?.longitude) {
+    const newest = !log?.lastLocation?.updatedAt || pingTime >= log.lastLocation.updatedAt;
+    const weak = accuracy != null && accuracy > 100; // a weak fix can be far off, so it adds no km
+    if (newest && !weak && log && log.lastLocation?.latitude && log.lastLocation?.longitude) {
       const dist = getDistanceKm(
         log.lastLocation.latitude,
         log.lastLocation.longitude,
@@ -114,7 +142,8 @@ exports.recordPing = async (req, res) => {
         longitude,
       );
       // Filter out small GPS jitter (< 30 meters) and absurd jumps (> 150 km/h)
-      if (dist >= 0.03 && dist < 50) {
+      const hours = (pingTime - log.lastLocation.updatedAt) / 3_600_000;
+      if (dist >= 0.03 && dist < 50 && dist <= Math.max(0.2, hours * 150)) {
         additionalDist = dist;
       }
     }
@@ -137,14 +166,10 @@ exports.recordPing = async (req, res) => {
       });
     } else {
       log.pings.push(newPing);
-      log.lastLocation = {
-        latitude,
-        longitude,
-        accuracy,
-        speed: speed ?? null,
-        battery,
-        updatedAt: pingTime,
-      };
+      // a weak fix replaces the position only when nothing better came for 2 minutes
+      if (newest && (!weak || pingTime - (log.lastLocation?.updatedAt || 0) > 120_000)) {
+        log.lastLocation = { latitude, longitude, accuracy, speed, battery, updatedAt: pingTime };
+      }
       log.totalDistanceKm = Math.round((log.totalDistanceKm + additionalDist) * 100) / 100;
     }
 
@@ -171,7 +196,7 @@ exports.getLiveTracking = async (req, res) => {
     // ?date=YYYY-MM-DD shows a past day; default is today
     const todayStr = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || "")
       ? req.query.date
-      : new Date().toISOString().slice(0, 10);
+      : dayOf(new Date());
 
     const logs = await LocationLog.find({
       company: companyId,
@@ -204,7 +229,7 @@ exports.getEmployeeRouteHistory = async (req, res) => {
   try {
     const companyId = req.user.company;
     const { employeeId } = req.params;
-    const dateStr = req.query.date || new Date().toISOString().slice(0, 10);
+    const dateStr = req.query.date || dayOf(new Date());
 
     if (req.user.role === "employee") {
       const self = await Employee.findOne({ user: req.user._id, company: companyId }).select("_id");
@@ -339,7 +364,7 @@ exports.getEmployeeTimeline = async (req, res) => {
     const { employeeId } = req.params;
     const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || "")
       ? req.query.date
-      : new Date().toISOString().slice(0, 10);
+      : dayOf(new Date());
 
     const emp = await Employee.findOne({ _id: employeeId, company: companyId }).select(
       "firstName lastName employeeId designation user",
@@ -368,7 +393,7 @@ exports.getEmployeeTimeline = async (req, res) => {
     const [route, startAddress, endAddress] = await Promise.all([
       log ? roadRoute(String(log._id), gps) : [],
       gps.length ? liveAddress(...gps[0]) : null,
-      gps.length ? liveAddress(...gps[gps.length - 1]) : null,
+      gps.length ? latestAddress(String(log._id), ...gps[gps.length - 1]) : null,
     ]);
     if (att?.checkIn) events.unshift({ type: "checkin", at: att.checkIn });
     if (att?.checkOut) events.push({ type: "checkout", at: att.checkOut });
