@@ -20,6 +20,8 @@ end
 
 target 'NestHR' do
   config = use_native_modules!
+  # Google Maps on iPhone
+  pod 'react-native-maps/Google', :path => '../node_modules/react-native-maps'
 
   use_react_native!(
     :path => config[:reactNativePath],

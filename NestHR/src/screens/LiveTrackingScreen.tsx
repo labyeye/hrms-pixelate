@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import LiveMap from '../components/tracking/LiveMap';
 import {
   View,
   Text,
@@ -9,6 +10,7 @@ import {
   RefreshControl,
   Linking,
   Platform,
+  AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -20,9 +22,11 @@ import {
   ExternalLink,
   ShieldAlert,
 } from 'lucide-react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { trackingAPI } from '../api/api';
 import { C, useResponsive, tabletContainerStyle } from '../theme';
+
+const POLL_MS = 5000;
 
 const hhmm = (d?: string) =>
   d ? new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
@@ -60,16 +64,9 @@ export default function LiveTrackingScreen() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [tl, setTl] = useState<any>(null);
 
-  const toggle = async (id: string) => {
-    if (openId === id) return setOpenId(null);
-    setOpenId(id);
+  const toggle = (id: string) => {
     setTl(null);
-    try {
-      const res: any = await trackingAPI.getTimeline(id);
-      setTl(res?.data || { events: [] });
-    } catch {
-      setTl({ events: [] });
-    }
+    setOpenId(openId === id ? null : id);
   };
 
   const load = useCallback(async () => {
@@ -84,11 +81,53 @@ export default function LiveTrackingScreen() {
     }
   }, []);
 
+  // Every 5 seconds, only while this screen is open and the app is in front
+  useFocusEffect(
+    useCallback(() => {
+      load();
+      const interval = setInterval(() => {
+        if (AppState.currentState === 'active') load();
+      }, POLL_MS);
+      return () => clearInterval(interval);
+    }, [load]),
+  );
+
+  // The selected person's route grows whenever a new location arrives
+  const openSeenAt = trackedStaff.find(t => String(t.employee?._id) === openId)
+    ?.lastLocation?.updatedAt;
   useEffect(() => {
-    load();
-    const interval = setInterval(load, 30000); // Poll every 30 seconds
-    return () => clearInterval(interval);
-  }, [load]);
+    if (!openId) return;
+    let dead = false;
+    trackingAPI
+      .getTimeline(openId)
+      .then((res: any) => {
+        if (!dead) setTl(res?.data || { events: [] });
+      })
+      .catch(() => {
+        if (!dead) setTl((old: any) => old || { events: [] });
+      });
+    return () => {
+      dead = true;
+    };
+  }, [openId, openSeenAt]);
+
+  const mapStaff = trackedStaff
+    .filter(t => t.lastLocation?.latitude != null && t.lastLocation?.longitude != null)
+    .map(t => {
+      const age = Date.now() - new Date(t.lastLocation.updatedAt || 0).getTime();
+      const live = age <= 2 * 60_000;
+      const e = t.employee;
+      return {
+        id: String(e?._id),
+        lat: t.lastLocation.latitude,
+        lng: t.lastLocation.longitude,
+        label: `${e?.firstName?.[0] || ''}${e?.lastName?.[0] || ''}`.toUpperCase() || '?',
+        name: `${e?.firstName || ''} ${e?.lastName || ''}`.trim() || 'Employee',
+        color: live ? '#16A34A' : age <= 15 * 60_000 ? '#F59E0B' : '#9CA3AF',
+        moving: live && (t.lastLocation.speed ?? 0) > 1,
+      };
+    });
+  const mapStops = labelEvents(tl?.events || []).filter(e => e.type === 'stop');
 
   const openInMap = (lat: number, lng: number, label: string) => {
     const scheme = Platform.select({
@@ -171,7 +210,7 @@ export default function LiveTrackingScreen() {
 
         <TouchableOpacity onPress={() => toggle(String(emp?._id))} style={styles.tlToggle}>
           <Text style={styles.tlToggleText}>
-            {openId === String(emp?._id) ? 'Hide day timeline' : 'View day timeline'}
+            {openId === String(emp?._id) ? 'Hide route and timeline' : 'Show route and timeline'}
           </Text>
         </TouchableOpacity>
         {openId === String(emp?._id) && renderTimeline()}
@@ -203,7 +242,10 @@ export default function LiveTrackingScreen() {
               {e.type === 'move' && (
                 <Text style={styles.tlTitle}>
                   {e.fromLabel} → {e.toLabel}: {e.km} km{' '}
-                  <Text style={styles.tlSub}>({hhmm(e.from)}–{hhmm(e.to)})</Text>
+                  <Text style={styles.tlSub}>
+                    ({hhmm(e.from)}–{hhmm(e.to)} ·{' '}
+                    {mins(Math.max(1, Math.round((+new Date(e.to) - +new Date(e.from)) / 60000)))})
+                  </Text>
                 </Text>
               )}
               {e.type === 'stop' && (
@@ -262,9 +304,23 @@ export default function LiveTrackingScreen() {
         </View>
       ) : (
         <View style={[{ flex: 1 }, tabletContainerStyle(isTablet)]}>
+          {mapStaff.length > 0 && (
+            <View style={styles.mapBox}>
+              <LiveMap
+                staff={mapStaff}
+                selectedId={openId}
+                timeline={tl}
+                stops={mapStops}
+                onSelect={id => {
+                  if (id !== openId) toggle(id);
+                }}
+              />
+            </View>
+          )}
           <FlatList
             key={isTablet ? 'tablet-grid-2' : 'mobile-list'}
             data={trackedStaff}
+            extraData={[openId, tl]}
             keyExtractor={item => item._id}
             numColumns={isTablet ? 2 : 1}
             columnWrapperStyle={isTablet ? styles.colWrapper : undefined}
@@ -326,6 +382,7 @@ const styles = StyleSheet.create({
     color: '#1E40AF',
     flex: 1,
   },
+  mapBox: { height: '45%', borderBottomWidth: 2, borderColor: C.black },
   card: {
     backgroundColor: C.white,
     borderWidth: 2,

@@ -10,6 +10,13 @@ react {
     autolinkLibrariesWithApp()
 }
 
+// Google Maps key: GOOGLE_MAPS_ANDROID_KEY in android/local.properties (not in git)
+def mapsProps = new Properties()
+def mapsPropsFile = rootProject.file("local.properties")
+if (mapsPropsFile.exists()) { mapsPropsFile.withInputStream { mapsProps.load(it) } }
+def mapsKey = mapsProps.getProperty("GOOGLE_MAPS_ANDROID_KEY") ?: System.getenv("GOOGLE_MAPS_ANDROID_KEY") ?: ""
+if (mapsKey.isEmpty()) { logger.warn("WARNING: GOOGLE_MAPS_ANDROID_KEY is missing, the live map will be blank") }
+
 def enableProguardInReleaseBuilds = true
 
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
@@ -27,6 +34,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 22
         versionName "2.1"
+        manifestPlaceholders = [googleMapsKey: mapsKey]
     }
     signingConfigs {
         release {
