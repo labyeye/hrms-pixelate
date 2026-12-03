@@ -1,5 +1,7 @@
 const { liveAddress, searchPlaces } = require("../utils/googleMaps");
+const { buildPoints, saveVisits } = require("../utils/visitLog");
 const { roadRoute } = require("../utils/roadRoute");
+const LocationVisit = require("../models/LocationVisit");
 const LocationLog = require("../models/LocationLog");
 const Employee = require("../models/Employee");
 const Setting = require("../models/Setting");
@@ -101,6 +103,13 @@ exports.recordPing = async (req, res) => {
     const hasPunchedOut = !!attendance?.checkOut;
 
     if (!hasPunchedIn || hasPunchedOut) {
+      if (hasPunchedOut) {
+        // final save of the day's points
+        const key = { company: companyId, employee: employeeId, date: dayOf(attendance.checkOut) };
+        LocationLog.findOne(key)
+          .then((log) => log && saveVisits(key, buildPoints(buildTimeline(log.pings), log.pings), true))
+          .catch((err) => console.error("Saving visit log failed:", err.message));
+      }
       return res.json({
         success: true,
         message: hasPunchedOut ? "Shift ended (punched out)" : "Shift not started (not punched in)",
@@ -174,6 +183,10 @@ exports.recordPing = async (req, res) => {
     }
 
     await log.save();
+    const visitKey = { company: companyId, employee: employeeId, date: todayStr };
+    saveVisits(visitKey, buildPoints(buildTimeline(log.pings), log.pings)).catch((err) =>
+      console.error("Saving visit log failed:", err.message),
+    );
 
     res.json({
       success: true,
@@ -380,21 +393,41 @@ exports.getEmployeeTimeline = async (req, res) => {
     const att = await Attendance.findOne({ employee: employeeId, date: day }).select("checkIn checkOut status");
 
     const events = buildTimeline(log?.pings || []);
-    // Name up to 8 stops (Google, or OpenStreetMap when Google is unavailable)
-    await Promise.all(
-      events
-        .filter((x) => x.type === "stop")
-        .slice(0, 8)
-        .map(async (e) => {
-          e.address = await liveAddress(e.latitude, e.longitude);
-        }),
-    );
     const gps = cleanPath(log?.pings || []);
-    const [route, startAddress, endAddress] = await Promise.all([
-      log ? roadRoute(String(log._id), gps) : [],
-      gps.length ? liveAddress(...gps[0]) : null,
-      gps.length ? latestAddress(String(log._id), ...gps[gps.length - 1]) : null,
-    ]);
+    let points = buildPoints(buildTimeline(log?.pings || []), log?.pings || []);
+    const visitKey = { company: companyId, employee: emp._id, date: dateStr };
+    try {
+      points = await saveVisits(visitKey, points); // also fills in days from before this feature
+    } catch (err) {
+      console.error("Saving visit log failed:", err.message);
+    }
+    // saved address first, so old days cost nothing; otherwise look it up (up to 20 points)
+    const saved = new Map(
+      (await LocationVisit.find(visitKey).lean()).map((v) => [v.no, v]),
+    );
+    points = await Promise.all(
+      points.map(async (p, i) => ({
+        ...p,
+        address:
+          (saved.has(p.no) &&
+          getDistanceKm(saved.get(p.no).latitude, saved.get(p.no).longitude, p.latitude, p.longitude) < 0.06
+            ? saved.get(p.no).address
+            : null) ||
+          (i >= 20
+            ? null
+            : p.type === "end"
+              ? await latestAddress(String(log._id), p.latitude, p.longitude)
+              : await liveAddress(p.latitude, p.longitude)),
+      })),
+    );
+    const route = log ? await roadRoute(String(log._id), gps) : [];
+    const startAddress = points[0]?.address || null;
+    const endAddress = points[points.length - 1]?.address || null;
+    // the same addresses for app versions that still read "events"
+    const stopPoints = points.filter((p) => p.type === "stop");
+    events.filter((e) => e.type === "stop").forEach((e, i) => {
+      e.address = stopPoints[i]?.address || null;
+    });
     if (att?.checkIn) events.unshift({ type: "checkin", at: att.checkIn });
     if (att?.checkOut) events.push({ type: "checkout", at: att.checkOut });
 
@@ -408,6 +441,10 @@ exports.getEmployeeTimeline = async (req, res) => {
         firstPingAt: log?.pings?.[0]?.recordedAt || null,
         lastPingAt: log?.lastLocation?.updatedAt || null,
         route,
+        points,
+        checkIn: att?.checkIn || null,
+        checkOut: att?.checkOut || null,
+        lastLocation: log?.lastLocation || null,
         start: gps.length ? { latitude: gps[0][0], longitude: gps[0][1], address: startAddress } : null,
         end: gps.length
           ? { latitude: gps[gps.length - 1][0], longitude: gps[gps.length - 1][1], address: endAddress }

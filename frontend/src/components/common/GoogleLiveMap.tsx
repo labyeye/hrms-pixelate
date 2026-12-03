@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { loadGoogle, onGoogleAuthFailure } from "@/lib/googleMaps";
 
 type Staff = { id: string; lat: number; lng: number; label: string; moving: boolean; color: string; title: string };
-type Stop = { no: number; stay: string; lat: number; lng: number; title: string };
-type End = { lat: number; lng: number; title: string };
+type Point = { no: number; lat: number; lng: number; title: string };
 type Props = {
   staff: Staff[];
   route: [number, number][];
-  stops: Stop[];
-  ends: { a: End; b: End | null } | null;
+  points: Point[];
+  /** point to centre on, set by clicking a log row */
+  focus: { lat: number; lng: number } | null;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   fitPoints: [number, number][];
@@ -32,14 +32,14 @@ function circleSvg(size: number, fill: string, stroke: string, width: number, te
   );
 }
 
-/** Numbered stop with the time spent there, e.g. "2 · 25 min". */
-function stopSvg(text: string, w: number) {
+/** Red map pin with a number and a ring under it. */
+function numberPin(no: number) {
   return (
     "data:image/svg+xml;charset=UTF-8," +
     encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="26"><rect x="1" y="1" width="${w - 2}" height="24" rx="12" fill="#DC2626" stroke="#fff" stroke-width="2"/><text x="${
-        w / 2
-      }" y="13" dy=".35em" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif" font-weight="700" font-size="12">${xml(text)}</text></svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="60"><ellipse cx="22" cy="50" rx="18" ry="7" fill="none" stroke="#D50000" stroke-width="4"/><path d="M22 50 C20 38 6 32 6 18 A16 16 0 0 1 38 18 C38 32 24 38 22 50Z" fill="#D50000"/><circle cx="22" cy="18" r="11" fill="#fff"/><text x="22" y="18" dy=".35em" text-anchor="middle" fill="#0A1F5C" font-family="system-ui,sans-serif" font-weight="700" font-size="${
+        no > 99 ? 9 : 12
+      }">${no}</text></svg>`,
     )
   );
 }
@@ -65,7 +65,7 @@ function bearing(a: { lat: number; lng: number }, b: { lat: number; lng: number 
 
 const GLIDE_MS = 4000;
 
-/** Google map with staff pins, the selected person's route and numbered stops. */
+/** Google map with staff pins, the selected person's route and numbered points. */
 export default function GoogleLiveMap(props: Props) {
   const { fitPoints, fitKey } = props;
   const el = useRef<HTMLDivElement>(null);
@@ -94,7 +94,7 @@ export default function GoogleLiveMap(props: Props) {
           fullscreenControl: false,
           gestureHandling: "greedy",
         });
-        line.current = new google.maps.Polyline({ map, strokeColor: "#024BAB", strokeWeight: 5, strokeOpacity: 0.85 });
+        line.current = new google.maps.Polyline({ map, strokeColor: "#FF0000", strokeWeight: 4, strokeOpacity: 0.9 });
         setCtx({ google, map });
       })
       .catch(() => {
@@ -115,9 +115,9 @@ export default function GoogleLiveMap(props: Props) {
   useEffect(() => {
     if (!ctx) return;
     const { google, map } = ctx;
-    const { staff, route, stops, ends, selectedId } = latest.current;
+    const { staff, route, points, selectedId } = latest.current;
     const seen = new Set<string>();
-    const put = (key: string, lat: number, lng: number, size: number, url: string, title: string, zIndex: number, width = size) => {
+    const put = (key: string, lat: number, lng: number, size: number, url: string, title: string, zIndex: number, width = size, foot = size / 2) => {
       seen.add(key);
       let m = pins.current.get(key);
       if (!m) {
@@ -151,7 +151,7 @@ export default function GoogleLiveMap(props: Props) {
         m.setIcon({
           url,
           scaledSize: new google.maps.Size(width, size),
-          anchor: new google.maps.Point(width / 2, size / 2),
+          anchor: new google.maps.Point(width / 2, foot),
         });
       }
       if (m.getTitle() !== title) m.setTitle(title);
@@ -160,15 +160,7 @@ export default function GoogleLiveMap(props: Props) {
 
     const showRoute = route.length > 1;
     line.current.setPath(showRoute ? route.map(([lat, lng]) => ({ lat, lng })) : []);
-    if (showRoute) {
-      if (ends) put("a", ends.a.lat, ends.a.lng, 34, circleSvg(34, "#16A34A", "#fff", 3, "A"), ends.a.title, 700);
-      if (ends?.b) put("b", ends.b.lat, ends.b.lng, 34, circleSvg(34, "#DC2626", "#fff", 3, "B"), ends.b.title, 1100);
-      stops.forEach((s) => {
-        const text = `${s.no} · ${s.stay}`;
-        const w = 22 + text.length * 7;
-        put(`stop:${s.no}`, s.lat, s.lng, 26, stopSvg(text, w), s.title, 800, w);
-      });
-    }
+    points.forEach((p) => put(`point:${p.no}`, p.lat, p.lng, 60, numberPin(p.no), p.title, 700 + p.no, 44, 50));
     staff.forEach((s) => {
       const on = s.id === selectedId;
       const size = on ? 40 : 32;
@@ -211,6 +203,13 @@ export default function GoogleLiveMap(props: Props) {
       map.setZoom(15);
     } else map.fitBounds(bounds, 40);
   }, [ctx, fitPoints, fitKey]);
+
+  const focus = props.focus;
+  useEffect(() => {
+    if (!ctx || !focus) return;
+    ctx.map.panTo(focus);
+    if (ctx.map.getZoom() < 16) ctx.map.setZoom(16);
+  }, [ctx, focus]);
 
   return <div ref={el} className="h-full w-full" />;
 }

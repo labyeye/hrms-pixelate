@@ -19,9 +19,8 @@ import {
   Gauge,
   X,
   CalendarDays,
-  LogIn,
-  LogOut,
-  Car,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 
 const POLL_MS = 5_000;
@@ -81,13 +80,6 @@ function pinIcon(emp: any, f: Freshness, selected: boolean) {
   });
 }
 
-const startIcon = L.divIcon({
-  className: "",
-  iconSize: [14, 14],
-  iconAnchor: [7, 7],
-  html: `<div style="width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #024BAB"></div>`,
-});
-
 const stopIcon = (n: number) =>
   L.divIcon({
     className: "",
@@ -95,19 +87,6 @@ const stopIcon = (n: number) =>
     iconAnchor: [13, 13],
     html: `<div style="width:26px;height:26px;border-radius:50%;background:#DC2626;border:2px solid #fff;color:#fff;font:700 12px system-ui;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.4)">${n}</div>`,
   });
-
-/** Numbers the stops and names each trip "Stop 1 → Stop 2". */
-function labelEvents(events: any[]) {
-  let n = 0;
-  const nos = events.map((e) => (e.type === "stop" ? ++n : 0));
-  return events.map((e, i) => {
-    if (e.type === "stop") return { ...e, no: nos[i] };
-    if (e.type !== "move") return e;
-    const prev = nos.slice(0, i).filter(Boolean).pop();
-    const next = nos.slice(i + 1).find(Boolean);
-    return { ...e, fromLabel: prev ? `Stop ${prev}` : "Start", toLabel: next ? `Stop ${next}` : "Latest point" };
-  });
-}
 
 /** Fits the map to all staff once, then to the selected route when one is picked. */
 function FitBounds({ points, fitKey }: { points: [number, number][]; fitKey: string }) {
@@ -137,6 +116,8 @@ export default function LiveTrackingPage() {
   const [route, setRoute] = useState<[number, number][]>([]);
   const [timeline, setTimeline] = useState<any>(null);
   const wanted = useRef("");
+  const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
+  const [big, setBig] = useState(false);
   const [date, setDate] = useState(todayStr());
   const isToday = date === todayStr();
   const [, setTick] = useState(0);
@@ -192,6 +173,7 @@ export default function LiveTrackingPage() {
   // Clear the old trail as soon as another person or day is picked
   useEffect(() => {
     wanted.current = `${selectedId}|${date}`;
+    setFocus(null);
     setRoute([]);
     setTimeline(null);
   }, [selectedId, date]);
@@ -226,9 +208,9 @@ export default function LiveTrackingPage() {
   );
 
   const selected = located.find((l) => String(l.employee?._id) === selectedId);
-  const events = useMemo(() => labelEvents(timeline?.events || []), [timeline]);
-  const stops = events.filter((e) => e.type === "stop");
-  const stoppedMin = stops.reduce((s, e) => s + (e.minutes || 0), 0);
+  const points: any[] = selected ? timeline?.points || [] : [];
+  const stops = points.filter((p) => p.type === "stop");
+  const stoppedMin = stops.reduce((s, p) => s + (p.minutes || 0), 0);
   const liveCount = located.filter((l) => freshness(l.lastLocation?.updatedAt) === "live").length;
 
   const fitPoints: [number, number][] = selected
@@ -420,10 +402,26 @@ export default function LiveTrackingPage() {
             </div>
 
             {/* Map */}
-            <div className="border-2 border-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] relative h-[480px] lg:h-[620px]">
+            <div
+              className={
+                big
+                  ? "fixed inset-0 z-[2000] bg-white"
+                  : "border-2 border-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] relative h-[480px] lg:h-[620px]"
+              }
+            >
+              <button
+                onClick={() => setBig(!big)}
+                className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-2 bg-black/70 text-white px-4 py-2 text-sm rounded"
+              >
+                {big ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                {big ? "Minimize" : "Maximize"}
+              </button>
               {useGoogle ? (
                 <GoogleLiveMap
-                  staff={located.map((item) => {
+                  staff={located.filter((item) =>
+                    // once the day is over the last numbered point shows where they ended
+                    String(item.employee?._id) !== selectedId || !points.length || (isToday && timeline?.onDuty),
+                  ).map((item) => {
                     const id = String(item.employee?._id);
                     const f = freshness(item.lastLocation?.updatedAt, !isToday);
                     return {
@@ -437,25 +435,15 @@ export default function LiveTrackingPage() {
                     };
                   })}
                   route={selected ? route : []}
-                  ends={
-                    selected && timeline?.start && timeline?.end
-                      ? {
-                          a: { lat: timeline.start.latitude, lng: timeline.start.longitude, title: `A · Start\n${timeline.start.address || ""}` },
-                          // while on duty the moving pin is the latest point, so B appears once the day is over
-                          b:
-                            isToday && timeline.onDuty
-                              ? null
-                              : { lat: timeline.end.latitude, lng: timeline.end.longitude, title: `B · End\n${timeline.end.address || ""}` },
-                        }
-                      : null
-                  }
-                  stops={stops.map((s) => ({
-                    no: s.no,
-                    stay: mins(s.minutes),
-                    lat: s.latitude,
-                    lng: s.longitude,
-                    title: `Stop ${s.no} · ${hhmm(s.from)}–${hhmm(s.to)} · ${mins(s.minutes)}${s.address ? `\n${s.address}` : ""}`,
+                  points={points.map((p) => ({
+                    no: p.no,
+                    lat: p.latitude,
+                    lng: p.longitude,
+                    title: `${p.no} · reached ${hhmm(p.reachedAt)}${p.leftAt ? ` · left ${hhmm(p.leftAt)}` : ""}${
+                      p.minutes ? ` · stayed ${mins(p.minutes)}` : ""
+                    }${p.address ? `\n${p.address}` : ""}`,
                   }))}
+                  focus={focus}
                   selectedId={selectedId}
                   onSelect={setSelectedId}
                   fitPoints={fitPoints}
@@ -477,15 +465,13 @@ export default function LiveTrackingPage() {
                 <FitBounds points={fitPoints} fitKey={fitKey} />
                 {selected && route.length > 1 && (
                   <>
-                    <Polyline positions={route} pathOptions={{ color: "#024BAB", weight: 5, opacity: 0.85 }} />
-                    <Marker position={route[0]} icon={startIcon}>
-                      <Tooltip>Start of duty</Tooltip>
-                    </Marker>
-                    {stops.map((s) => (
-                      <Marker key={`stop-${s.no}`} position={[s.latitude, s.longitude]} icon={stopIcon(s.no)} zIndexOffset={500}>
+                    <Polyline positions={route} pathOptions={{ color: "#FF0000", weight: 4, opacity: 0.85 }} />
+                    {points.map((p) => (
+                      <Marker key={`point-${p.no}`} position={[p.latitude, p.longitude]} icon={stopIcon(p.no)} zIndexOffset={500}>
                         <Tooltip direction="top" offset={[0, -12]}>
-                          <b>Stop {s.no}</b> · {hhmm(s.from)}–{hhmm(s.to)} · {mins(s.minutes)}
-                          {s.address ? <><br />{s.address}</> : null}
+                          <b>Point {p.no}</b> · {hhmm(p.reachedAt)}
+                          {p.minutes ? ` · stayed ${mins(p.minutes)}` : ""}
+                          {p.address ? <><br />{p.address}</> : null}
                         </Tooltip>
                       </Marker>
                     ))}
@@ -568,7 +554,7 @@ export default function LiveTrackingPage() {
           <div className="border-2 border-black bg-white p-5 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]">
             <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
               <h3 className="text-sm font-bold uppercase tracking-wider">
-                Day timeline · {selected.employee?.firstName} {selected.employee?.lastName}
+                Location log · {selected.employee?.firstName} {selected.employee?.lastName}
               </h3>
               <p className="text-xs text-muted-foreground">
                 {new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", {
@@ -581,102 +567,56 @@ export default function LiveTrackingPage() {
                 {timeline.pingCount} location points
               </p>
             </div>
-            {timeline.start && timeline.end && (
-              <div className="grid sm:grid-cols-2 gap-3 mb-5 text-xs">
-                {[
-                  ["A", "Start", timeline.start, timeline.firstPingAt, "#16A34A"],
-                  ["B", isToday && timeline.onDuty ? "Now" : "End", timeline.end, timeline.lastPingAt, "#DC2626"],
-                ].map(([letter, label, p, at, color]: any) => (
-                  <div key={letter} className="flex gap-3 items-start border-2 border-black p-3">
-                    <span className="w-7 h-7 shrink-0 rounded-full text-white font-bold flex items-center justify-center" style={{ background: color }}>
-                      {letter}
-                    </span>
-                    <span>
-                      <b>{label} · {hhmm(at)}</b>
-                      <br />
-                      <span className="text-muted-foreground">
-                        {p.address || `${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}`}
-                      </span>
-                    </span>
-                  </div>
-                ))}
+            {points.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b-2 border-black text-left text-xs">
+                      <th className="py-2 pr-4">Point</th>
+                      <th className="py-2 pr-4">Place</th>
+                      <th className="py-2 pr-4">Reached</th>
+                      <th className="py-2 pr-4">Left</th>
+                      <th className="py-2 pr-4">Stayed</th>
+                      <th className="py-2">Distance from last point</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {timeline.checkIn && (
+                      <tr className="border-b border-gray-200 bg-[#DCFCE7]">
+                        <td className="py-2 pr-4 pl-2" colSpan={6}>Checked in at <b>{hhmm(timeline.checkIn)}</b></td>
+                      </tr>
+                    )}
+                    {points.map((p) => (
+                      <tr
+                        key={p.no}
+                        onClick={() => setFocus({ lat: p.latitude, lng: p.longitude })}
+                        className="border-b border-gray-200 cursor-pointer hover:bg-[#F8FAFC] align-top"
+                      >
+                        <td className="py-2 pr-4">
+                          <span className="inline-flex w-7 h-7 rounded-full bg-[#D50000] text-white text-xs font-bold items-center justify-center">
+                            {p.no}
+                          </span>
+                        </td>
+                        <td className="py-2 pr-4 min-w-[220px]">
+                          {p.type === "start" && <b>Start · </b>}
+                          {p.address || `${p.latitude.toFixed(5)}, ${p.longitude.toFixed(5)}`}
+                        </td>
+                        <td className="py-2 pr-4 tabular-nums whitespace-nowrap">{hhmm(p.reachedAt)}</td>
+                        <td className="py-2 pr-4 tabular-nums whitespace-nowrap">
+                          {p.leftAt ? hhmm(p.leftAt) : isToday && timeline.onDuty ? "Here now" : "Last point"}
+                        </td>
+                        <td className="py-2 pr-4 whitespace-nowrap">{p.minutes ? mins(p.minutes) : "—"}</td>
+                        <td className="py-2 whitespace-nowrap">{p.no === 1 ? "—" : `${p.kmFromPrevious} km`}</td>
+                      </tr>
+                    ))}
+                    {timeline.checkOut && (
+                      <tr className="bg-[#FEE2E2]">
+                        <td className="py-2 pr-4 pl-2" colSpan={6}>Checked out at <b>{hhmm(timeline.checkOut)}</b></td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
-            )}
-            {events.length ? (
-              <ol className="flex flex-col">
-                {events.map((e: any, i: number) => {
-                  const last = i === events.length - 1;
-                  const icon =
-                    e.type === "checkin" ? (
-                      <LogIn className="w-3.5 h-3.5" />
-                    ) : e.type === "checkout" ? (
-                      <LogOut className="w-3.5 h-3.5" />
-                    ) : e.type === "stop" ? (
-                      <MapPin className="w-3.5 h-3.5" />
-                    ) : (
-                      <Car className="w-3.5 h-3.5" />
-                    );
-                  const tone =
-                    e.type === "checkin"
-                      ? "bg-[#DCFCE7] text-[#166534]"
-                      : e.type === "checkout"
-                        ? "bg-[#FEE2E2] text-[#991B1B]"
-                        : e.type === "stop"
-                          ? "bg-[#EFF6FF] text-[#024BAB]"
-                          : "bg-gray-100 text-gray-600";
-                  return (
-                    <li key={i} className="grid grid-cols-[64px_28px_1fr] gap-3">
-                      <span className="text-xs font-bold tabular-nums pt-1.5">
-                        {hhmm(e.at || e.from)}
-                      </span>
-                      <span className="flex flex-col items-center">
-                        <span className={`w-7 h-7 rounded-full flex items-center justify-center border border-black ${tone}`}>
-                          {icon}
-                        </span>
-                        {!last && <span className="w-px flex-1 bg-gray-300 my-1" />}
-                      </span>
-                      <div className={`pt-1 ${last ? "" : "pb-4"}`}>
-                        {e.type === "checkin" && <p className="text-sm font-bold">Checked in</p>}
-                        {e.type === "checkout" && <p className="text-sm font-bold">Checked out</p>}
-                        {e.type === "move" && (
-                          <p className="text-sm">
-                            <span className="font-bold">
-                              {e.fromLabel} → {e.toLabel}: {e.km} km
-                            </span>{" "}
-                            <span className="text-muted-foreground">
-                              {hhmm(e.from)} – {hhmm(e.to)} ·{" "}
-                              {mins(Math.max(1, Math.round((+new Date(e.to) - +new Date(e.from)) / 60000)))}
-                            </span>
-                          </p>
-                        )}
-                        {e.type === "stop" && (
-                          <>
-                            <p className="text-sm">
-                              <span className="font-bold">
-                                Stop {e.no} · stayed {mins(e.minutes)}
-                              </span>{" "}
-                              <span className="text-muted-foreground">
-                                {hhmm(e.from)} – {hhmm(e.to)}
-                              </span>
-                            </p>
-                            <p className="text-xs text-muted-foreground mt-0.5">
-                              {e.address || `${e.latitude.toFixed(5)}, ${e.longitude.toFixed(5)}`}{" "}
-                              <a
-                                href={`https://www.google.com/maps/search/?api=1&query=${e.latitude},${e.longitude}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="underline text-[#024BAB]"
-                              >
-                                Map
-                              </a>
-                            </p>
-                          </>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
             ) : (
               <p className="text-xs text-muted-foreground">No movement recorded for this day yet.</p>
             )}

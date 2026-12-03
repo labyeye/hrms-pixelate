@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 
@@ -11,11 +11,14 @@ export type MapStaff = {
   color: string;
   moving: boolean;
 };
+export type LiveMapHandle = { fit: () => void; focus: (lat: number, lng: number) => void };
 type Props = {
   staff: MapStaff[];
   selectedId: string | null;
-  timeline: any;
-  stops: any[];
+  route: [number, number][];
+  points: any[];
+  /** changes when another person or day is shown */
+  fitId: string;
   onSelect: (id: string) => void;
 };
 type Point = { latitude: number; longitude: number };
@@ -130,72 +133,69 @@ function StaffPin({
   );
 }
 
-function TextPin({
-  text,
-  color,
-  point,
-  title,
-  note,
-  zIndex,
-}: {
-  text: string;
-  color: string;
-  point: Point;
-  title: string;
-  note?: string;
-  zIndex: number;
-}) {
-  const draw = useDrawOnce(text);
+function NumberPin({ p }: { p: any }) {
+  const draw = useDrawOnce(String(p.no));
   return (
     <Marker
-      coordinate={{ latitude: point.latitude, longitude: point.longitude }}
-      anchor={{ x: 0.5, y: 0.5 }}
+      coordinate={{ latitude: p.latitude, longitude: p.longitude }}
+      anchor={{ x: 0.5, y: 0.85 }}
       tracksViewChanges={draw}
-      title={title}
-      description={note || undefined}
-      zIndex={zIndex}
+      title={`Point ${p.no}`}
+      description={p.address || undefined}
+      zIndex={20 + p.no}
     >
-      <View style={styles.pinBox} collapsable={false}>
-        <View style={[styles.textPin, { backgroundColor: color }]}>
-          <Text style={styles.pinText} allowFontScaling={false}>{text}</Text>
+      <View style={styles.numBox} collapsable={false}>
+        <View style={styles.numRing} />
+        <View style={styles.numTip} />
+        <View style={styles.numHead}>
+          <View style={styles.numInner}>
+            <Text style={styles.numText} allowFontScaling={false}>{p.no}</Text>
+          </View>
         </View>
       </View>
     </Marker>
   );
 }
 
-const stay = (n: number) =>
-  n >= 60 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} min`;
-
-/** Google map: staff pins, plus the selected person's road route, A/B points and stops. */
-export default function LiveMap({ staff, selectedId, timeline, stops, onSelect }: Props) {
+/** Google map: staff pins, plus one person's route and numbered points. */
+const LiveMap = forwardRef<LiveMapHandle, Props>(function LiveMap(
+  { staff, selectedId, route, points, fitId, onSelect },
+  ref,
+) {
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   const fitted = useRef('');
   const me = staff.find(s => s.id === selectedId);
-  const line: Point[] = (timeline?.route || [])
+  const line: Point[] = (route || [])
     .filter((p: any) => p[0] != null && p[1] != null)
     .map((p: any) => ({ latitude: p[0], longitude: p[1] }));
 
-  // Zoom to everyone once, then to the selected person's route.
-  useEffect(() => {
-    const points = !me
-      ? staff.map(s => ({ latitude: s.lat, longitude: s.lng }))
-      : line.length > 1
-      ? line
-      : [{ latitude: me.lat, longitude: me.lng }];
-    const key = me ? `${me.id}:${line.length > 1}` : `all:${staff.length > 0}`;
-    if (!ready || !points.length || fitted.current === key) return;
-    fitted.current = key;
-    const first = points[0];
-    const spread = points.some(
+  const fit = () => {
+    const all: Point[] = [
+      ...line,
+      ...points.map(p => ({ latitude: p.latitude, longitude: p.longitude })),
+      ...staff.map(s => ({ latitude: s.lat, longitude: s.lng })),
+    ];
+    if (!all.length) return;
+    const first = all[0];
+    const spread = all.some(
       p => Math.abs(p.latitude - first.latitude) + Math.abs(p.longitude - first.longitude) > 0.002,
     );
-    if (spread) {
-      map.current?.fitToCoordinates(points, { edgePadding: PADDING, animated: true });
-    } else {
-      map.current?.animateToRegion({ ...first, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 500);
-    }
+    if (spread) map.current?.fitToCoordinates(all, { edgePadding: PADDING, animated: true });
+    else map.current?.animateToRegion({ ...first, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 500);
+  };
+  useImperativeHandle(ref, () => ({
+    fit,
+    focus: (latitude, longitude) =>
+      map.current?.animateToRegion({ latitude, longitude, latitudeDelta: 0.006, longitudeDelta: 0.006 }, 500),
+  }));
+
+  // Zoom to everything once per person and day
+  useEffect(() => {
+    if (!ready || !(line.length || points.length || staff.length)) return;
+    if (fitted.current === fitId) return;
+    fitted.current = fitId;
+    fit();
   });
 
   // Keep the selected person in view as they move.
@@ -234,34 +234,18 @@ export default function LiveMap({ staff, selectedId, timeline, stops, onSelect }
       onMapReady={() => setReady(true)}
       toolbarEnabled={false}
     >
-      {me && line.length > 1 && (
-        <Polyline coordinates={line} strokeColor="#024BAB" strokeWidth={5} />
-      )}
-      {me && timeline?.start && (
-        <TextPin text="A" color="#16A34A" point={timeline.start} title="A · Start" note={timeline.start.address} zIndex={7} />
-      )}
-      {me &&
-        stops.map(s => (
-          <TextPin
-            key={`stop-${s.no}`}
-            text={`${s.no} · ${stay(s.minutes)}`}
-            color="#DC2626"
-            point={s}
-            title={`Stop ${s.no} · stayed ${stay(s.minutes)}`}
-            note={s.address}
-            zIndex={8}
-          />
-        ))}
-      {/* while on duty the moving pin is the latest point, so B appears once the day is over */}
-      {me && timeline?.end && !timeline.onDuty && (
-        <TextPin text="B" color="#DC2626" point={timeline.end} title="B · End" note={timeline.end.address} zIndex={11} />
-      )}
+      {line.length > 1 && <Polyline coordinates={line} strokeColor="#FF0000" strokeWidth={4} />}
+      {points.map(p => (
+        <NumberPin key={`point-${p.no}`} p={p} />
+      ))}
       {staff.map(s => (
         <StaffPin key={s.id} s={s} selected={s.id === selectedId} onPress={() => onSelect(s.id)} />
       ))}
     </MapView>
   );
-}
+});
+
+export default LiveMap;
 
 const styles = StyleSheet.create({
   pinBox: { padding: 3, alignItems: 'center', justifyContent: 'center' },
@@ -276,16 +260,23 @@ const styles = StyleSheet.create({
   },
   pinSelected: { width: 40, height: 40, borderRadius: 20, borderWidth: 3 },
   pinText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  textPin: {
-    minWidth: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: '#fff',
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+  numBox: { width: 44, height: 60, alignItems: 'center' },
+  numHead: { position: 'absolute', top: 2, width: 34, height: 34, borderRadius: 17, backgroundColor: '#D50000', alignItems: 'center', justifyContent: 'center' },
+  numInner: { width: 23, height: 23, borderRadius: 12, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  numText: { color: '#0A1F5C', fontSize: 12, fontWeight: '700' },
+  numTip: {
+    position: 'absolute',
+    top: 29,
+    width: 0,
+    height: 0,
+    borderLeftWidth: 12,
+    borderRightWidth: 12,
+    borderTopWidth: 22,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: '#D50000',
   },
+  numRing: { position: 'absolute', top: 44, width: 38, height: 14, borderRadius: 7, borderWidth: 3, borderColor: '#D50000' },
   car: {
     width: 20,
     height: 38,

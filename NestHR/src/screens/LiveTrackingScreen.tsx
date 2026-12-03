@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import LiveMap from '../components/tracking/LiveMap';
+import DateRow, { today } from '../components/tracking/DateRow';
+import EmployeeTrack from '../components/tracking/EmployeeTrack';
 import {
   View,
   Text,
@@ -8,8 +10,6 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
-  Linking,
-  Platform,
   AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,7 +19,6 @@ import {
   MapPin,
   Battery,
   Clock,
-  ExternalLink,
   ShieldAlert,
 } from 'lucide-react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -36,33 +35,6 @@ function signal(updatedAt?: string) {
   return { live: false, label: 'NO SIGNAL', color: '#9CA3AF' };
 }
 
-const hhmm = (d?: string) =>
-  d ? new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
-const mins = (n: number) => (n >= 60 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} min`);
-
-/** Numbers the stops and names each trip "Stop 1 → Stop 2" (same as web). */
-function labelEvents(events: any[]) {
-  let n = 0;
-  const nos = events.map(e => (e.type === 'stop' ? ++n : 0));
-  return events.map((e, i) => {
-    if (e.type === 'stop') return { ...e, no: nos[i] };
-    if (e.type !== 'move') return e;
-    const prev = nos.slice(0, i).filter(Boolean).pop();
-    const next = nos.slice(i + 1).find(Boolean);
-    return { ...e, fromLabel: prev ? `Stop ${prev}` : 'Start', toLabel: next ? `Stop ${next}` : 'Latest point' };
-  });
-}
-
-/** Google Maps directions: duty start → stops → latest point. Maps allows ~9 waypoints. */
-function routeUrl(route: [number, number][], stops: any[]) {
-  if (!route.length) return null;
-  const p = (a: number, b: number) => `${a},${b}`;
-  // ponytail: only first 9 stops become waypoints (Google URL limit)
-  const way = stops.slice(0, 9).map(s => p(s.latitude, s.longitude)).join('|');
-  const last = route[route.length - 1];
-  return `https://www.google.com/maps/dir/?api=1&origin=${p(route[0][0], route[0][1])}&destination=${p(last[0], last[1])}${way ? `&waypoints=${encodeURIComponent(way)}` : ''}&travelmode=driving`;
-}
-
 export default function LiveTrackingScreen() {
   const navigation = useNavigation<any>();
   const { isTablet } = useResponsive();
@@ -71,16 +43,16 @@ export default function LiveTrackingScreen() {
   const [offline, setOffline] = useState(false);
   const [trackedStaff, setTrackedStaff] = useState<any[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [tl, setTl] = useState<any>(null);
-
-  const toggle = (id: string) => {
-    setTl(null);
-    setOpenId(openId === id ? null : id);
-  };
+  const [date, setDate] = useState(today());
+  const wanted = useRef(date);
+  wanted.current = date;
+  const isToday = date === today();
+  const closeTrack = useCallback(() => setOpenId(null), []);
 
   const load = useCallback(async () => {
     try {
-      const res = await trackingAPI.getLive();
+      const res = await trackingAPI.getLive(date);
+      if (wanted.current !== date) return; // another day was picked meanwhile
       setTrackedStaff(res.data || []);
       setOffline(false);
     } catch {
@@ -89,37 +61,18 @@ export default function LiveTrackingScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [date]);
 
   // Every 5 seconds, only while this screen is open and the app is in front
   useFocusEffect(
     useCallback(() => {
       load();
       const interval = setInterval(() => {
-        if (AppState.currentState === 'active') load();
+        if (date === today() && AppState.currentState === 'active') load();
       }, POLL_MS);
       return () => clearInterval(interval);
-    }, [load]),
+    }, [load, date]),
   );
-
-  // The selected person's route grows whenever a new location arrives
-  const openSeenAt = trackedStaff.find(t => String(t.employee?._id) === openId)
-    ?.lastLocation?.updatedAt;
-  useEffect(() => {
-    if (!openId) return;
-    let dead = false;
-    trackingAPI
-      .getTimeline(openId)
-      .then((res: any) => {
-        if (!dead) setTl(res?.data || { events: [] });
-      })
-      .catch(() => {
-        if (!dead) setTl((old: any) => old || { events: [] });
-      });
-    return () => {
-      dead = true;
-    };
-  }, [openId, openSeenAt]);
 
   const mapStaff = trackedStaff
     .filter(t => t.lastLocation?.latitude != null && t.lastLocation?.longitude != null)
@@ -136,22 +89,6 @@ export default function LiveTrackingScreen() {
         moving: st.live && (t.lastLocation.speed ?? 0) > 1,
       };
     });
-  const mapStops = labelEvents(tl?.events || []).filter(e => e.type === 'stop');
-
-  const openInMap = (lat: number, lng: number, label: string) => {
-    const scheme = Platform.select({
-      ios: `maps:0,0?q=${label}@${lat},${lng}`,
-      android: `geo:0,0?q=${lat},${lng}(${label})`,
-    });
-    const url =
-      scheme || `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
-    Linking.openURL(url).catch(() => {
-      Linking.openURL(
-        `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`,
-      );
-    });
-  };
-
   const renderItem = ({ item }: { item: any }) => {
     const emp = item.employee;
     const loc = item.lastLocation;
@@ -179,7 +116,7 @@ export default function LiveTrackingScreen() {
           </View>
           <View style={styles.liveBadge}>
             <View style={[styles.liveDot, { backgroundColor: st.color }]} />
-            <Text style={styles.liveText}>{st.label}</Text>
+            <Text style={styles.liveText}>{isToday ? st.label : 'SAVED'}</Text>
           </View>
         </View>
 
@@ -191,7 +128,7 @@ export default function LiveTrackingScreen() {
           <View style={styles.metaItem}>
             <MapPin size={13} color="#6B7280" />
             <Text style={styles.metaText}>
-              {item.totalDistanceKm || 0} km today
+              {item.totalDistanceKm || 0} km
             </Text>
           </View>
           {loc?.battery != null && (
@@ -205,86 +142,20 @@ export default function LiveTrackingScreen() {
           )}
         </View>
 
-        {loc?.latitude && loc?.longitude ? (
-          <TouchableOpacity
-            style={styles.mapBtn}
-            onPress={() => openInMap(loc.latitude, loc.longitude, empName)}
-            activeOpacity={0.8}
-          >
-            <ExternalLink size={14} color={C.white} />
-            <Text style={styles.mapBtnText}>View on Google Maps</Text>
-          </TouchableOpacity>
-        ) : (
-          <Text style={styles.noLocText}>Waiting for location fix...</Text>
-        )}
-
-        <TouchableOpacity onPress={() => toggle(String(emp?._id))} style={styles.tlToggle}>
-          <Text style={styles.tlToggleText}>
-            {openId === String(emp?._id) ? 'Hide route and timeline' : 'Show route and timeline'}
-          </Text>
+        <TouchableOpacity
+          style={styles.mapBtn}
+          onPress={() => setOpenId(String(emp?._id))}
+          activeOpacity={0.8}
+        >
+          <MapPin size={14} color={C.white} />
+          <Text style={styles.mapBtnText}>View route and log</Text>
         </TouchableOpacity>
-        {openId === String(emp?._id) && renderTimeline()}
       </View>
     );
   };
 
-  const renderTimeline = () => {
-    if (!tl) return <ActivityIndicator color={C.primary} style={{ marginTop: 10 }} />;
-    const events = labelEvents(tl.events || []);
-    const stops = events.filter(e => e.type === 'stop');
-    const stopped = stops.reduce((s, e) => s + (e.minutes || 0), 0);
-    const url = routeUrl((tl.route || []).filter((p: any) => p[0] != null && p[1] != null), stops);
-    return (
-      <View style={{ marginTop: 10 }}>
-        <Text style={styles.tlSummary}>
-          {tl.totalDistanceKm || 0} km · {stops.length} stops ({mins(stopped)})
-        </Text>
-        {events.length === 0 && <Text style={styles.noLocText}>No movement recorded yet.</Text>}
-        {events.map((e, i) => (
-          <View key={i} style={styles.tlRow}>
-            <Text style={styles.tlTime}>{hhmm(e.at || e.from)}</Text>
-            <View style={[styles.tlDot, e.type === 'stop' && styles.tlDotStop]}>
-              {e.type === 'stop' && <Text style={styles.tlDotText}>{e.no}</Text>}
-            </View>
-            <View style={{ flex: 1 }}>
-              {e.type === 'checkin' && <Text style={styles.tlTitle}>Checked in</Text>}
-              {e.type === 'checkout' && <Text style={styles.tlTitle}>Checked out</Text>}
-              {e.type === 'move' && (
-                <Text style={styles.tlTitle}>
-                  {e.fromLabel} → {e.toLabel}: {e.km} km{' '}
-                  <Text style={styles.tlSub}>
-                    ({hhmm(e.from)}–{hhmm(e.to)} ·{' '}
-                    {mins(Math.max(1, Math.round((+new Date(e.to) - +new Date(e.from)) / 60000)))})
-                  </Text>
-                </Text>
-              )}
-              {e.type === 'stop' && (
-                <TouchableOpacity
-                  onPress={() =>
-                    Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${e.latitude},${e.longitude}`)
-                  }
-                >
-                  <Text style={styles.tlTitle}>
-                    Stop {e.no} · stayed {mins(e.minutes)}{' '}
-                    <Text style={styles.tlSub}>({hhmm(e.from)}–{hhmm(e.to)})</Text>
-                  </Text>
-                  <Text style={styles.tlSub}>
-                    {e.address || `${e.latitude.toFixed(5)}, ${e.longitude.toFixed(5)}`}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-        ))}
-        {url && (
-          <TouchableOpacity style={styles.mapBtn} onPress={() => Linking.openURL(url)} activeOpacity={0.8}>
-            <ExternalLink size={14} color={C.white} />
-            <Text style={styles.mapBtnText}>Full route in Google Maps</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-    );
-  };
+  const open = trackedStaff.find(t => String(t.employee?._id) === openId);
+  if (open) return <EmployeeTrack item={open} firstDate={date} onBack={closeTrack} />;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -308,6 +179,15 @@ export default function LiveTrackingScreen() {
         </Text>
       </View>
 
+      <DateRow
+        date={date}
+        onChange={d => {
+          setTrackedStaff([]);
+          setLoading(true);
+          setDate(d);
+        }}
+      />
+
       {offline && !loading && (
         <TouchableOpacity style={styles.offline} onPress={load}>
           <Text style={styles.offlineText}>
@@ -326,19 +206,17 @@ export default function LiveTrackingScreen() {
             <View style={styles.mapBox}>
               <LiveMap
                 staff={mapStaff}
-                selectedId={openId}
-                timeline={tl}
-                stops={mapStops}
-                onSelect={id => {
-                  if (id !== openId) toggle(id);
-                }}
+                selectedId={null}
+                route={[]}
+                points={[]}
+                fitId={`all:${date}`}
+                onSelect={setOpenId}
               />
             </View>
           )}
           <FlatList
             key={isTablet ? 'tablet-grid-2' : 'mobile-list'}
             data={trackedStaff}
-            extraData={[openId, tl]}
             keyExtractor={item => item._id}
             numColumns={isTablet ? 2 : 1}
             columnWrapperStyle={isTablet ? styles.colWrapper : undefined}
@@ -504,23 +382,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
     textTransform: 'uppercase',
-  },
-  tlToggle: { marginTop: 10, alignItems: 'center', paddingVertical: 6 },
-  tlToggleText: { color: C.primary, fontSize: 12, fontWeight: '600', textDecorationLine: 'underline' },
-  tlSummary: { fontSize: 12, fontWeight: '600', color: C.black, marginBottom: 8 },
-  tlRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 6, borderLeftWidth: 0 },
-  tlTime: { width: 52, fontSize: 11, color: '#4B5563', paddingTop: 2 },
-  tlDot: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#E5E7EB', borderWidth: 1, borderColor: C.black, alignItems: 'center', justifyContent: 'center' },
-  tlDotStop: { backgroundColor: '#DC2626' },
-  tlDotText: { color: '#fff', fontSize: 10, fontWeight: '700' },
-  tlTitle: { fontSize: 12, color: C.black },
-  tlSub: { fontSize: 11, color: '#6B7280' },
-  noLocText: {
-    fontSize: 12,
-    color: '#9CA3AF',
-    fontStyle: 'italic',
-    textAlign: 'center',
-    marginTop: 6,
   },
   center: {
     flex: 1,
