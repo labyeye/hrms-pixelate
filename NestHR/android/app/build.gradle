@@ -32,8 +32,8 @@ android {
         applicationId "com.nesthr"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 22
-        versionName "2.1"
+        versionCode 23
+        versionName "2.2"
         manifestPlaceholders = [googleMapsKey: mapsKey]
     }
     signingConfigs {
