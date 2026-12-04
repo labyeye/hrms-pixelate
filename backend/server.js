@@ -110,7 +110,10 @@ app.use(sanitizeRequest); // strips $operators / dotted keys (NoSQL injection)
 app.use("/uploads", ...require("./middleware/publicUploads")()); // images only; KYC/vault files need the authenticated endpoints
 
 // Usage/health metrics for the CRM dashboard (page views, active users, crashes, API success).
-const tele = require("./utils/telemetry")("CRM_API_SECRET");
+const tele = require("./utils/telemetry")(
+  "CRM_API_SECRET",
+  require("./utils/headcount").attendanceActivity,
+);
 app.use(tele.middleware);
 app.use("/api/telemetry", tele.ingest);
 app.use("/api/crm/metrics", tele.metrics);

@@ -155,7 +155,8 @@ const serverStats = async () => {
   };
 };
 
-module.exports = (secretEnv) => {
+// `activity(since)` is optional: product-specific per-account usage shown next to the metrics.
+module.exports = (secretEnv, activity) => {
   const guard = (req, res, next) => {
     const secret = process.env[secretEnv] || "";
     const a = Buffer.from(String(req.headers["x-api-key"] || ""));
@@ -283,7 +284,10 @@ module.exports = (secretEnv) => {
   metrics.get("/", guard, async (req, res) => {
     try {
       const platform = platformOf(req.query.platform);
-      const range = RANGES[req.query.range] ? req.query.range : "24h";
+      // ?window=<minutes> is one custom filter for both the range and "online now" (events are kept 90 days).
+      const custom = Math.min(Math.max(Math.floor(+req.query.window) || 0, 0), 90 * 24 * 60);
+      const range = custom ? "custom" : RANGES[req.query.range] ? req.query.range : "24h";
+      const rangeMs = custom ? custom * 60000 : RANGES[range];
       const now = Date.now();
       const since = (ms) => new Date(now - ms);
       const filters = {};
@@ -292,7 +296,7 @@ module.exports = (secretEnv) => {
         if (typeof v === "string" && v) filters[k] = v === "Unknown" ? null : v.slice(0, 120);
       }
       const base = { platform, ...filters };
-      const inRange = { ...base, ts: { $gte: since(RANGES[range]) } };
+      const inRange = { ...base, ts: { $gte: since(rangeMs) } };
       const distinctUsers = async (ms) =>
         (await Event.distinct("userId", { ...base, ts: { $gte: since(ms) }, userId: { $ne: null } })).length;
       const User = mongoose.models.User;
@@ -304,7 +308,7 @@ module.exports = (secretEnv) => {
           { $sort: { events: -1 } },
           { $limit: 15 },
         ];
-      const liveMin = [5, 10, 15, 30, 60].includes(+req.query.liveMin) ? +req.query.liveMin : 10;
+      const liveMin = custom || ([5, 10, 15, 30, 60].includes(+req.query.liveMin) ? +req.query.liveMin : 10);
       const [live, server, series] = await Promise.all([
         Event.aggregate([
           { $match: { ...base, type: "page", ts: { $gte: since(liveMin * 60000) } } },
@@ -347,7 +351,7 @@ module.exports = (secretEnv) => {
           { $match: inRange },
           {
             $group: {
-              _id: { $dateToString: { format: RANGES[range] > 2 * DAY ? "%Y-%m-%dT00:00:00Z" : "%Y-%m-%dT%H:00:00Z", date: "$ts" } },
+              _id: { $dateToString: { format: rangeMs > 2 * DAY ? "%Y-%m-%dT00:00:00Z" : "%Y-%m-%dT%H:00:00Z", date: "$ts" } },
               views: { $sum: { $cond: [{ $eq: ["$type", "page"] }, 1, 0] } },
               crashes: { $sum: { $cond: [{ $eq: ["$type", "page"] }, 0, 1] } },
             },
@@ -357,7 +361,7 @@ module.exports = (secretEnv) => {
         Event.find({ ...base, type: { $in: ["crash", "error"] } }).sort({ ts: -1 }).limit(25).select("-__v").lean(),
         Event.countDocuments({ ...inRange, type: { $in: ["crash", "error"] } }),
         Minute.aggregate([
-          { $match: { platform, minute: { $gte: since(RANGES[range]) } } },
+          { $match: { platform, minute: { $gte: since(rangeMs) } } },
           { $group: { _id: null, n: { $sum: "$n" }, ok: { $sum: "$ok" }, c4: { $sum: "$c4" }, c5: { $sum: "$c5" }, ms: { $sum: "$ms" }, slow: { $sum: "$slow" } } },
         ]),
         Event.aggregate([{ $match: inRange }, { $facet: facet }]),
@@ -369,6 +373,7 @@ module.exports = (secretEnv) => {
       for (const d of DIMS) breakdowns[d] = (f[d] || []).map((r) => ({ value: r._id, events: r.events, users: r.users }));
       res.json({
         success: true,
+        activity: activity ? await activity(since(rangeMs)) : undefined,
         platform,
         range,
         filters: Object.fromEntries(Object.entries(filters).map(([k, v]) => [k, v === null ? "Unknown" : v])),

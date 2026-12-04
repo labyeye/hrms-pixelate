@@ -7,6 +7,7 @@ const Employee = require("../models/Employee");
 const Setting = require("../models/Setting");
 const { helpers: H } = require("./crmAccounts");
 const terms = require("./terms");
+const { headcount } = require("./headcount");
 const credits = require("../services/creditsService");
 const cfg = require("../config/credits");
 const { PLAN_SLABS, GST_RATE } = require("./planFeatures");
@@ -123,10 +124,7 @@ exports.list = async (search) => {
   const ids = companies.map((c) => c._id);
   const [subs, emps, logins, tstat, liveSet, geoEmps] = await Promise.all([
     Subscription.find({ company: { $in: ids } }).lean(),
-    Employee.aggregate([
-      { $match: { company: { $in: ids }, status: "active" } },
-      { $group: { _id: "$company", n: { $sum: 1 } } },
-    ]),
+    headcount(ids),
     User.aggregate([
       { $match: { company: { $in: ids } } },
       { $group: { _id: "$company", last: { $max: "$lastLogin" } } },
@@ -141,7 +139,6 @@ exports.list = async (search) => {
   const live = new Set(liveSet.map((s) => String(s.company)));
   const geo = Object.fromEntries(geoEmps.map((e) => [String(e._id), e.n]));
   const sub = Object.fromEntries(subs.map((s) => [String(s.company), s]));
-  const emp = Object.fromEntries(emps.map((e) => [String(e._id), e.n]));
   const last = Object.fromEntries(logins.map((l) => [String(l._id), l.last]));
   return companies.map((c) => {
     const s = sub[String(c._id)];
@@ -153,7 +150,7 @@ exports.list = async (search) => {
       status: c.status,
       plan: s?.plan,
       validTill: s?.renewalDate,
-      usage: `${emp[String(c._id)] || 0} / ${s?.maxEmployees ?? "—"} employees`,
+      usage: `${emps.get(String(c._id))?.count || 0} / ${s?.maxEmployees ?? "—"} employees`,
       lastLogin: last[String(c._id)],
       createdAt: c.createdAt,
       features: [
@@ -180,13 +177,13 @@ exports.get = async (id) => {
       )
       .sort({ createdAt: 1 })
       .lean(),
-    Employee.countDocuments({ company: c._id, status: "active" }),
+    headcount([c._id]),
   ]);
   return {
     account: accountView(c),
     subscription: subView(s),
     users: users.map((u) => userView(u, c.createdBy)),
-    usage: { employees: active },
+    usage: { employees: active.get(String(c._id))?.count || 0 },
   };
 };
 
