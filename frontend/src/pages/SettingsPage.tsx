@@ -29,6 +29,7 @@ import { ActionModal } from "@/components/ui/ActionModal";
 import { useConfirm } from "@/hooks/use-confirm";
 import { AccountSecurityPanel } from "@/components/security/AccountSecurityPanel";
 import { IdCardDesigner } from "@/components/idcard/IdCardDesigner";
+import { PayslipDesigner } from "@/components/payslip/PayslipDesigner";
 import PasswordChecklist from "@/components/PasswordChecklist";
 
 type CrudOp = "create" | "read" | "update" | "delete";
@@ -1045,6 +1046,7 @@ export default function SettingsPage() {
         { id: "general", label: "General Info", icon: Building2 },
         { id: "bank", label: "Bank Details", icon: Landmark },
         { id: "id_card", label: "ID Card Designer", icon: IdCard },
+        { id: "payslip", label: "Payslip Designer", icon: IdCard },
       ],
     },
     {
@@ -2400,6 +2402,12 @@ export default function SettingsPage() {
                     </>
                   )}
                 </button>
+              </div>
+            )}
+
+            {activeTab === "payslip" && (
+              <div className="p-4">
+                <PayslipDesigner />
               </div>
             )}
 

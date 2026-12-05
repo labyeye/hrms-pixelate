@@ -132,6 +132,26 @@ const uploadIdCardImage = multer({
   limits: { fileSize: 5 * 1024 * 1024 },
 }).single("image");
 
+// Payslip letterhead / background. Private folder (not in PUBLIC_UPLOAD_DIRS): only the server renderer reads it.
+const payslipBgStorage = multer.diskStorage({
+  destination(_req, _file, cb) {
+    const dir = path.join(UPLOAD_BASE, "payslip-templates");
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename(req, file, cb) {
+    cb(null, `ps_${safeId(req.user.company)}_${crypto.randomUUID()}${DOC_EXT[file.mimetype]}`);
+  },
+});
+const uploadPayslipBackground = multer({
+  storage: payslipBgStorage,
+  fileFilter: (_req, file, cb) =>
+    ["application/pdf", "image/png", "image/jpeg"].includes(file.mimetype)
+      ? cb(null, true)
+      : cb(new Error("Only PDF, PNG or JPG files are allowed"), false),
+  limits: { fileSize: 5 * 1024 * 1024 },
+}).single("file");
+
 // Employee avatar upload
 const avatarStorage = multer.diskStorage({
   destination(_req, _file, cb) {
@@ -287,6 +307,7 @@ module.exports = {
   uploadTaskFiles,
   saveAttendanceSelfieBuffer,
   uploadIdCardImage,
+  uploadPayslipBackground,
   uploadEmployeeDocs,
   uploadCompanyLogo,
   uploadDocumentVault,

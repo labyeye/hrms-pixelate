@@ -489,6 +489,32 @@ export const performanceAPI = {
 };
 
 export const settingsAPI = {
+  payslipTemplate: () =>
+    request<{ success: boolean; data: any }>("/settings/payslip-template"),
+  payslipPreview: async (template: unknown): Promise<ArrayBuffer> => {
+    const res = await fetch(`${BASE_URL}/settings/payslip-preview`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${getToken()}`,
+      },
+      body: JSON.stringify({ template }),
+    });
+    if (!res.ok) throw new Error("Preview failed");
+    return res.arrayBuffer();
+  },
+  uploadPayslipBackground: async (file: File): Promise<string> => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch(`${BASE_URL}/settings/payslip-background`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${getToken()}` },
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}) as any);
+    if (!res.ok) throw new Error(data.message || "Upload failed");
+    return data.file;
+  },
   get: () => request<{ success: boolean; data: any }>("/settings"),
   update: (settings: any) =>
     request<{ success: boolean; data: any }>("/settings", {

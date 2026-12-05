@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const https = require("https");
 const http = require("http");
+const { FIELDS, BG_FILE, defaultTemplate } = require("../utils/payslipTemplate");
 
 const CHEQUE_PATH = path.join(
   __dirname,
@@ -81,137 +82,150 @@ function fetchBuffer(url) {
   });
 }
 
-async function generatePayslipPdf(payroll, employee, company) {
-  const net = Math.round(payroll.netSalary || 0);
-  // Use IST (UTC+5:30) to avoid UTC date being one day behind for India
-  const nowIST = new Date(new Date().getTime() + 5.5 * 60 * 60 * 1000);
-  const dd = String(nowIST.getUTCDate()).padStart(2, "0");
-  const mm = String(nowIST.getUTCMonth() + 1).padStart(2, "0");
-  const yyyy = String(nowIST.getUTCFullYear()); // 4-digit year, matching frontend
+const BG_DIR = path.join(__dirname, "../uploads/payslip-templates");
+const A4 = [595.28, 841.89];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+// The built-in PDF fonts only cover Latin-1; anything else (₹, Devanagari…) would make pdf-lib throw.
+// ponytail: unsupported characters print as "?"; embed a Unicode TTF with fontkit if clients need Hindi.
+const latin = (v) =>
+  String(v ?? "")
+    .replace(/₹/g, "Rs.")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[^\x20-\x7e\xa0-\xff–—‘’“”•]/g, "?");
+
+function payslipValues(payroll, employee, setting) {
+  // IST, so the date isn't a day behind for India
+  const now = new Date(Date.now() + 5.5 * 3600000);
+  const dd = String(now.getUTCDate()).padStart(2, "0");
+  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const yyyy = String(now.getUTCFullYear());
+  const month = String(payroll.month).padStart(2, "0");
   const lastDay = new Date(payroll.year, payroll.month, 0).getDate();
-  const fromDate = `01/${String(payroll.month).padStart(2, "0")}/${payroll.year}`;
-  const toDate = `${lastDay}/${String(payroll.month).padStart(2, "0")}/${payroll.year}`;
-  const empName =
-    `${employee.firstName || ""} ${employee.lastName || ""}`.trim();
-
-  let pdfDoc;
-  if (fs.existsSync(CHEQUE_PATH)) {
-    const templateBytes = fs.readFileSync(CHEQUE_PATH);
-    pdfDoc = await PDFDocument.load(templateBytes);
-  } else {
-    pdfDoc = await PDFDocument.create();
-    pdfDoc.addPage([576, 263.25]);
+  const money = (n) => Math.round(n || 0).toLocaleString("en-IN");
+  const values = {
+    companyName: setting.companyName || "",
+    companyAddress: setting.companyAddress || "",
+    employeeName: `${employee.firstName || ""} ${employee.lastName || ""}`.trim(),
+    employeeId: employee.employeeId || "—",
+    designation: employee.designation || "—",
+    department: employee.department?.name || "—",
+    bankName: employee.bankName || "—",
+    bankAccount: employee.bankAccount || "—",
+    panNumber: employee.panNumber || "—",
+    uanNumber: employee.uanNumber || "—",
+    monthYear: `${MONTHS[payroll.month - 1] || ""} ${payroll.year}`,
+    fromDate: `01/${month}/${payroll.year}`,
+    toDate: `${lastDay}/${month}/${payroll.year}`,
+    date: `${dd}/${mm}/${yyyy}`,
+    dateDigits: dd + mm + yyyy,
+    netWords: toIndianWords(Math.round(payroll.netSalary || 0)),
+    paymentMode: (payroll.paymentMode || "—").replace("_", " "),
+  };
+  for (const k of Object.keys(FIELDS)) {
+    if (k in values) continue;
+    values[k] = k.endsWith("Days") ? String(payroll[k] || 0) : money(payroll[k]);
   }
+  return values;
+}
 
-  const [chequePage] = pdfDoc.getPages();
-  // MediaBox may have a non-zero y origin (this template has y≈7.71).
-  // pdfjs accounts for this when rendering on canvas; pdf-lib getSize() does not.
-  // Top of visible page in PDF coords = mediaBox.y + mediaBox.height.
-  const mediaBox = chequePage.getMediaBox();
-  const pageTop = mediaBox.y + mediaBox.height; // ≈ 270.96 for this template
+async function readLogo(logo) {
+  if (!logo) return null;
+  if (/^https?:\/\//.test(logo)) return fetchBuffer(logo);
+  if (logo.startsWith("data:")) return Buffer.from(logo.split(",")[1], "base64");
+  if (logo.startsWith("/uploads/")) {
+    const file = path.join(__dirname, "..", logo);
+    if (fs.existsSync(file)) return fs.readFileSync(file);
+  }
+  return null;
+}
 
+const embed = (doc, bytes) => (bytes[0] === 0x89 ? doc.embedPng(bytes) : doc.embedJpg(bytes));
+
+async function backgroundDoc(bg) {
+  const file = bg === "cheque" ? CHEQUE_PATH : BG_FILE.test(bg) ? path.join(BG_DIR, bg) : "";
+  if (file && fs.existsSync(file)) {
+    const bytes = fs.readFileSync(file);
+    if (file.endsWith(".pdf")) {
+      const src = await PDFDocument.load(bytes);
+      const doc = await PDFDocument.create();
+      const [page] = await doc.copyPages(src, [0]); // a payslip is one page
+      doc.addPage(page);
+      return doc;
+    }
+    const doc = await PDFDocument.create();
+    const img = await embed(doc, bytes);
+    const k = Math.min(1, 842 / Math.max(img.width, img.height)); // no bigger than A4's long side
+    const size = [img.width * k, img.height * k];
+    doc.addPage(size).drawImage(img, { x: 0, y: 0, width: size[0], height: size[1] });
+    return doc;
+  }
+  if (bg !== "blank") console.warn("[pdfService] payslip background missing:", bg);
+  const doc = await PDFDocument.create();
+  doc.addPage(bg === "cheque" ? [576, 263.25] : A4);
+  return doc;
+}
+
+/** values: field name -> string. */
+async function renderPayslip(template, values, logo) {
+  const pdfDoc = await backgroundDoc(template.bg);
+  const page = pdfDoc.getPages()[0];
+  const box = page.getMediaBox(); // the cheque's MediaBox has a non-zero origin
+  const top = box.y + box.height;
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
-  // POS coordinates are CSS px from the frontend (1:1 with PDF pts for this template).
-  // Canvas origin is top-left; pdf-lib origin is bottom-left.
-  // Must use pageTop (mediaBox.y + height) not just height, because this template's
-  // MediaBox has a non-zero y origin (~7.71 pts) that pdfjs accounts for automatically.
-  const dt = (text, x, cssY, size = 11, bold = false) => {
-    chequePage.drawText(String(text).replace(/[\r\n]+/g, " "), {
-      x,
-      y: pageTop - cssY,
-      size,
-      font: bold ? boldFont : font,
-      color: rgb(0, 0, 0),
-    });
-  };
-
-  // Word-wrap matching frontend wrapText(pos, value, maxWidth=300, lineHeight=14)
-  const dtWrap = (text, x, cssY, size, maxWidth, lineHeight) => {
-    const words = String(text)
-      .replace(/[\r\n]+/g, " ")
-      .split(" ");
+  for (const el of template.elements) {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(el.color.slice(i, i + 2), 16) / 255);
+    const color = rgb(r, g, b);
+    const x = box.x + el.x;
+    if (el.kind === "line") {
+      page.drawLine({ start: { x, y: top - el.y }, end: { x: x + (el.w || 100), y: top - el.y }, thickness: 0.8, color });
+      continue;
+    }
+    if (el.kind === "logo") {
+      try {
+        const bytes = await readLogo(logo);
+        if (!bytes) continue;
+        const img = await embed(pdfDoc, bytes);
+        const width = el.w || 60;
+        const height = (img.height / img.width) * width;
+        page.drawImage(img, { x, y: top - el.y - height, width, height });
+      } catch (err) {
+        console.warn("[pdfService] Logo embed failed:", err.message);
+      }
+      continue;
+    }
+    const f = el.bold ? boldFont : font;
+    const text = latin(el.kind === "text" ? el.text : (el.text || "") + (values[el.field] ?? ""));
+    const put = (str, dx, y) => page.drawText(str, { x: dx, y: top - y, size: el.size, font: f, color });
+    if (el.spacing) {
+      [...text].forEach((c, i) => put(c, x + i * el.spacing, el.y));
+      continue;
+    }
+    const lines = [];
     let line = "";
-    let y = cssY;
-    for (const word of words) {
-      const test = line ? line + " " + word : word;
-      if (font.widthOfTextAtSize(test, size) > maxWidth && line) {
-        dt(line, x, y, size, false);
+    for (const word of text.split(" ")) {
+      const test = line ? `${line} ${word}` : word;
+      if (el.w && line && f.widthOfTextAtSize(test, el.size) > el.w) {
+        lines.push(line);
         line = word;
-        y += lineHeight;
-      } else {
-        line = test;
-      }
+      } else line = test;
     }
-    if (line) dt(line, x, y, size, false);
-  };
-
-  // Mirror of PayrollPage.tsx POS map exactly
-  dt(company.name || "", 75, 30, 13, true);
-  dtWrap(company.address || "", 75, 48, 11, 300, 14);
-
-  // Date: DDMMYYYY — one character per box (same as frontend dateChars)
-  const dateStr = dd + mm + yyyy;
-  const dateCharX = [430, 445, 460, 475, 491, 507, 523, 538];
-  dateCharX.forEach((x, i) => dt(dateStr[i] ?? "", x, 36, 11, false));
-
-  dt(empName, 100, 120, 11, false);
-  dt(employee.employeeId || "—", 320, 120, 11, false);
-  dt(employee.designation || "—", 435, 120, 11, false);
-  dt(toIndianWords(net), 115, 145, 11, false);
-  dt(net.toLocaleString("en-IN"), 440, 150, 13, true);
-  dt(fromDate, 250, 174, 11, false);
-  dt(toDate, 340, 174, 11, false);
-
-  // Embed company logo if provided (matches frontend canvas logo drawing)
-  if (company.logo) {
-    try {
-      let logoBytes;
-      if (
-        company.logo.startsWith("http://") ||
-        company.logo.startsWith("https://")
-      ) {
-        logoBytes = await fetchBuffer(company.logo);
-      } else if (company.logo.startsWith("/uploads/")) {
-        // Logo stored as /uploads/... → served from backend/uploads/
-        const absPath = path.join(__dirname, "..", company.logo);
-        if (fs.existsSync(absPath)) {
-          logoBytes = fs.readFileSync(absPath);
-        } else {
-          console.warn("[pdfService] Logo file not found at:", absPath);
-        }
-      } else if (company.logo.startsWith("data:")) {
-        const base64 = company.logo.split(",")[1];
-        logoBytes = Buffer.from(base64, "base64");
-      }
-      if (logoBytes) {
-        const logoX = company.chequeLogoX ?? 10;
-        const logoY = company.chequeLogoY ?? 20;
-        const logoW = company.chequeLogoW ?? 60;
-        let embeddedLogo;
-        const sig = logoBytes.slice(0, 4);
-        if (sig[0] === 0x89 && sig[1] === 0x50) {
-          embeddedLogo = await pdfDoc.embedPng(logoBytes);
-        } else {
-          embeddedLogo = await pdfDoc.embedJpg(logoBytes);
-        }
-        const { width: iw, height: ih } = embeddedLogo.scale(1);
-        const drawW = logoW;
-        const drawH = iw > 0 ? (ih / iw) * drawW : drawW;
-        chequePage.drawImage(embeddedLogo, {
-          x: logoX,
-          y: pageTop - logoY - drawH,
-          width: drawW,
-          height: drawH,
-        });
-      }
-    } catch (logoErr) {
-      console.warn("[pdfService] Logo embed failed:", logoErr.message);
-    }
+    lines.push(line);
+    lines.forEach((l, i) => {
+      const width = f.widthOfTextAtSize(l, el.size);
+      const dx = el.align === "right" ? x - width : el.align === "center" ? x - width / 2 : x;
+      put(l, dx, el.y + i * el.size * 1.27);
+    });
   }
-
-  return await pdfDoc.save();
+  return pdfDoc.save();
 }
 
-module.exports = { generatePayslipPdf };
+/** `setting` is the company's Setting document (lean). */
+async function generatePayslipPdf(payroll, employee, setting = {}) {
+  const template = setting.payslipTemplate || defaultTemplate(setting);
+  return renderPayslip(template, payslipValues(payroll, employee, setting), setting.logoUrl);
+}
+
+module.exports = { generatePayslipPdf, renderPayslip, payslipValues, BG_DIR };

@@ -8,6 +8,7 @@ const {
   markPaid,
   bulkMarkPaid,
   markSlipReceived,
+  downloadPayslip,
 } = require("../controllers/payrollController");
 const {
   exportTally,
@@ -18,6 +19,7 @@ const { protect, authorize } = require("../middleware/auth");
 const router = express.Router();
 
 router.get("/my", protect, getMyPayrolls);
+router.get("/:id/payslip", protect, downloadPayslip);
 router.get("/", protect, authorize("super_admin", "hr_manager"), getPayrolls);
 router.post(
   "/preview",

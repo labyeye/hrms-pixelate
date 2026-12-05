@@ -46,6 +46,8 @@ const settingSchema = new mongoose.Schema(
     },
     // ID-card design (sizes, front/back elements). Validated by utils/idCardTemplate.js before it is saved.
     idCardTemplate: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Payslip design; null = built-in cheque. Validated by utils/payslipTemplate.js before it is saved.
+    payslipTemplate: { type: mongoose.Schema.Types.Mixed, default: null },
     chequeLogoX: { type: Number, default: 10 },
     chequeLogoY: { type: Number, default: 20 },
     chequeLogoW: { type: Number, default: 60 },

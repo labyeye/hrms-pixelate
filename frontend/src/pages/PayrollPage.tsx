@@ -3,20 +3,13 @@ import { writePrintDocument } from "@/lib/printWindow";
 import { StatCard } from "@/components/ui/StatCard";
 import { useState, useEffect, useCallback } from "react";
 import nesthrlogo from "../../assets/nesthr.png";
-import payrollChequePdf from "../../assets/payrollcheque.pdf";
-import * as pdfjsLib from "pdfjs-dist";
-import jsPDF from "jspdf";
 import { ExportMenu } from "@/components/ui/ExportMenu";
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
 import { AppLayout } from "@/components/layout/AppLayout";
 import {
   payrollAPI,
+  downloadFile,
   employeeAPI,
   payrollPreviewAPI,
-  settingsAPI,
   dashboardAPI,
   preferencesAPI,
 } from "@/services/api";
@@ -28,12 +21,12 @@ import {
   Bar,
   LineChart,
   Line,
-  LabelList,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
+  LabelList,
 } from "recharts";
 import { Payroll } from "@/types/hrms";
 import { cn, formatCurrency } from "@/lib/utils";
@@ -54,229 +47,16 @@ import {
 import { ActionModal } from "@/components/ui/ActionModal";
 import tallyLogo from "../../assets/tally.png";
 import zohoBooksLogo from "../../assets/zoho-books.png";
-// ── Indian number to words ───────────────────────────────────────────────────
-function toIndianWords(n: number): string {
-  const ones = [
-    "",
-    "One",
-    "Two",
-    "Three",
-    "Four",
-    "Five",
-    "Six",
-    "Seven",
-    "Eight",
-    "Nine",
-    "Ten",
-    "Eleven",
-    "Twelve",
-    "Thirteen",
-    "Fourteen",
-    "Fifteen",
-    "Sixteen",
-    "Seventeen",
-    "Eighteen",
-    "Nineteen",
-  ];
-  const tens = [
-    "",
-    "",
-    "Twenty",
-    "Thirty",
-    "Forty",
-    "Fifty",
-    "Sixty",
-    "Seventy",
-    "Eighty",
-    "Ninety",
-  ];
-  if (n === 0) return "Zero";
-  const twoDigit = (num: number): string => {
-    if (num < 20) return ones[num];
-    return tens[Math.floor(num / 10)] + (num % 10 ? " " + ones[num % 10] : "");
-  };
-  let result = "";
-  const crore = Math.floor(n / 10000000);
-  n %= 10000000;
-  const lakh = Math.floor(n / 100000);
-  n %= 100000;
-  const thou = Math.floor(n / 1000);
-  n %= 1000;
-  const hund = Math.floor(n / 100);
-  n %= 100;
-  if (crore) result += twoDigit(crore) + " Crore ";
-  if (lakh) result += twoDigit(lakh) + " Lakh ";
-  if (thou) result += twoDigit(thou) + " Thousand ";
-  if (hund) result += ones[hund] + " Hundred ";
-  if (n) result += twoDigit(n);
-  return "Rupees " + result.trim() + " Only";
-}
 
-async function printPayslip(
-  p: Payroll,
-  co = {
-    name: "",
-    address: "",
-    logo: "",
-    chequeTemplate: "",
-    chequeLogoX: 10,
-    chequeLogoY: 20,
-    chequeLogoSize: 60,
-  },
-) {
+// Same server renderer as the WhatsApp PDF, so the company's own design (Settings > Payslip Designer) is used.
+async function printPayslip(p: Payroll) {
   const emp = p.employee as any;
-  const net = Math.round(p.netSalary || 0);
-  const fromDate = `01/${String(p.month).padStart(2, "0")}/${p.year}`;
-  const lastDay = new Date(p.year, p.month, 0).getDate();
-  const toDate = `${lastDay}/${String(p.month).padStart(2, "0")}/${p.year}`;
-  const today = new Date();
-  const dd = String(today.getDate()).padStart(2, "0");
-  const mm2 = String(today.getMonth() + 1).padStart(2, "0");
-  const yyyy = String(today.getFullYear());
-
-  // ── X / Y positions — tune these to match your PDF template fields ──
-  const F = " 11px 'Segoe UI',Arial,sans-serif";
-  const POS = {
-    companyName: {
-      x: 75,
-      y: 30,
-      font: "bold 13px 'Segoe UI',Arial,sans-serif",
-    },
-    companyAddr: { x: 75, y: 48, font: "11px 'Segoe UI',Arial,sans-serif" },
-    // Date boxes: D D M M Y Y Y Y — tune each x to center in its box
-    dateChars: [
-      { x: 430, y: 36 },
-      { x: 445, y: 36 },
-      { x: 460, y: 36 },
-      { x: 475, y: 36 },
-      { x: 491, y: 36 },
-      { x: 507, y: 36 },
-      { x: 523, y: 36 },
-      { x: 538, y: 36 },
-    ],
-    dateFont: F,
-    empName: { x: 100, y: 120, font: F },
-    empId: { x: 320, y: 120, font: F },
-    designation: { x: 435, y: 120, font: F },
-    amountWords: { x: 115, y: 145, font: "11px 'Segoe UI',Arial,sans-serif" },
-    netAmount: {
-      x: 440,
-      y: 150,
-      font: "bold 13px 'Segoe UI',Arial,sans-serif",
-    },
-    fromDate: { x: 250, y: 174, font: F },
-    toDate: { x: 340, y: 174, font: F },
-  };
-
-  const drawValues = (ctx: CanvasRenderingContext2D, scale: number) => {
-    const s = (v: number) => v * scale;
-    ctx.fillStyle = "#000";
-
-    const text = (
-      pos: { x: number; y: number; font: string },
-      value: string,
-    ) => {
-      ctx.font = pos.font.replace(
-        /(\d+)px/,
-        (_, n) => `${Math.round(+n * scale)}px`,
-      );
-      ctx.fillText(value, s(pos.x), s(pos.y));
-    };
-
-    const wrapText = (
-      pos: { x: number; y: number; font: string },
-      value: string,
-      maxWidth: number,
-      lineHeight: number,
-    ) => {
-      ctx.font = pos.font.replace(
-        /(\d+)px/,
-        (_, n) => `${Math.round(+n * scale)}px`,
-      );
-      const words = value.split(" ");
-      let line = "";
-      let y = s(pos.y);
-      for (const word of words) {
-        const test = line ? line + " " + word : word;
-        if (ctx.measureText(test).width > s(maxWidth) && line) {
-          ctx.fillText(line, s(pos.x), y);
-          line = word;
-          y += lineHeight * scale;
-        } else {
-          line = test;
-        }
-      }
-      if (line) ctx.fillText(line, s(pos.x), y);
-    };
-
-    text(POS.companyName, co.name);
-    wrapText(POS.companyAddr, co.address, 300, 14);
-    const dateStr = dd + mm2 + yyyy; // DDMMYYYY — 8 chars
-    ctx.font = POS.dateFont.replace(
-      /(\d+)px/,
-      (_, n) => `${Math.round(+n * scale)}px`,
-    );
-    POS.dateChars.forEach((pos, i) => {
-      ctx.fillText(dateStr[i] ?? "", s(pos.x), s(pos.y));
-    });
-    text(POS.empName, `${emp?.firstName ?? ""} ${emp?.lastName ?? ""}`);
-    text(POS.empId, emp?.employeeId ?? "—");
-    text(POS.designation, emp?.designation ?? "—");
-    text(POS.amountWords, toIndianWords(net));
-    text(POS.netAmount, net.toLocaleString("en-IN"));
-    text(POS.fromDate, fromDate);
-    text(POS.toDate, toDate);
-  };
-
-  const RENDER_SCALE = 2;
-  const pdfDoc = await pdfjsLib.getDocument({ url: payrollChequePdf }).promise;
-  const page = await pdfDoc.getPage(1);
-  const viewport = page.getViewport({ scale: RENDER_SCALE });
-  const canvas = document.createElement("canvas");
-  canvas.width = viewport.width;
-  canvas.height = viewport.height;
-  const ctx = canvas.getContext("2d")!;
-  await page.render({ canvasContext: ctx as any, canvas, viewport }).promise;
-  if (co.logo) {
-    await new Promise<void>((resolve) => {
-      const logoImg = new Image();
-      logoImg.crossOrigin = "anonymous";
-      logoImg.onload = () => {
-        const drawW = co.chequeLogoSize * RENDER_SCALE;
-        const drawH =
-          logoImg.naturalHeight > 0
-            ? (logoImg.naturalHeight / logoImg.naturalWidth) * drawW
-            : drawW;
-        ctx.drawImage(
-          logoImg,
-          co.chequeLogoX * RENDER_SCALE,
-          co.chequeLogoY * RENDER_SCALE,
-          drawW,
-          drawH,
-        );
-        resolve();
-      };
-      logoImg.onerror = () => resolve();
-      logoImg.src = co.logo;
-    });
+  const name = `${emp?.firstName ?? ""}_${emp?.lastName ?? ""}`.replace(/\s+/g, "_");
+  try {
+    await downloadFile(`/payroll/${p._id}/payslip`, `Payslip_${name}_${p.month}_${p.year}.pdf`);
+  } catch (e: any) {
+    alert(e.message || "Could not download the payslip");
   }
-  drawValues(ctx, RENDER_SCALE);
-  const naturalW = viewport.width / RENDER_SCALE;
-  const naturalH = viewport.height / RENDER_SCALE;
-  const imgData = canvas.toDataURL("image/png");
-  const orientation = naturalW > naturalH ? "landscape" : "portrait";
-  const pdf = new jsPDF({
-    orientation,
-    unit: "pt",
-    format: [naturalW, naturalH],
-  });
-  pdf.addImage(imgData, "PNG", 0, 0, naturalW, naturalH);
-  const empName =
-    `${(p.employee as any)?.firstName ?? ""}_${(p.employee as any)?.lastName ?? ""}`.replace(
-      /\s+/g,
-      "_",
-    );
-  pdf.save(`Payslip_${empName}_${p.month}_${p.year}.pdf`);
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -376,56 +156,12 @@ export default function PayrollPage() {
   const [previewing, setPreviewing] = useState(false);
   const [previewData, setPreviewData] = useState<any[]>([]);
   const [previewStep, setPreviewStep] = useState<"form" | "preview">("form");
-  const [company, setCompany] = useState<{
-    name: string;
-    address: string;
-    logo: string;
-    chequeTemplate: string;
-    chequeLogoX: number;
-    chequeLogoY: number;
-    chequeLogoSize: number; // width in pts; height auto from aspect ratio
-  }>({
-    name: "",
-    address: "",
-    logo: "",
-    chequeTemplate: "",
-    chequeLogoX: 10,
-    chequeLogoY: 20,
-    chequeLogoSize: 60,
-  });
   const [paidModal, setPaidModal] = useState<{
     show: boolean;
     payrollId: string | null;
     isBulk: boolean;
   }>({ show: false, payrollId: null, isBulk: false });
   const [paymentMode, setPaymentMode] = useState("bank_transfer");
-
-  const SERVER_ROOT =
-    (import.meta.env.VITE_API_URL as string)?.replace(/\/api$/, "") ?? "";
-
-  useEffect(() => {
-    settingsAPI
-      .get()
-      .then((r) => {
-        if (r?.data) {
-          const rawLogo: string =
-            r.data.logoUrl || r.data.logo || r.data.companyLogo || "";
-          const logoUrl = rawLogo.startsWith("/uploads/")
-            ? `${SERVER_ROOT}${rawLogo}`
-            : rawLogo;
-          setCompany({
-            name: r.data.companyName || r.data.name || "",
-            address: r.data.companyAddress || r.data.address || "",
-            logo: logoUrl,
-            chequeTemplate: r.data.payrollChequeTemplate || "",
-            chequeLogoX: r.data.chequeLogoX ?? 10,
-            chequeLogoY: r.data.chequeLogoY ?? 20,
-            chequeLogoSize: r.data.chequeLogoW ?? 60,
-          });
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1416,7 +1152,7 @@ export default function PayrollPage() {
                         </button>
                       )}
                       <button
-                        onClick={() => printPayslip(p, company)}
+                        onClick={() => printPayslip(p)}
                         title="Print payslip"
                         aria-label="Print payslip"
                         className="p-1.5 border-2 border-black hover:bg-black hover:text-white transition-colors"

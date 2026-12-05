@@ -613,16 +613,40 @@ const updatePayroll = asyncHandler(async (req, res) => {
   res.json({ success: true, data: payroll });
 });
 
+const PAYSLIP_POPULATE = {
+  path: "employee",
+  select:
+    "firstName lastName employeeId designation phone salary department bankName bankAccount panNumber uanNumber user email",
+  populate: { path: "department", select: "name" },
+};
+
+// The designed payslip PDF: HR for anyone in the company, an employee only for their own.
+const downloadPayslip = asyncHandler(async (req, res) => {
+  const payroll = await Payroll.findOne({
+    _id: req.params.id,
+    company: req.user.company,
+  }).populate(PAYSLIP_POPULATE);
+  const emp = payroll?.employee;
+  const allowed =
+    emp &&
+    (["super_admin", "hr_manager"].includes(req.user.role) ||
+      String(emp.user) === String(req.user._id));
+  if (!allowed) {
+    res.status(404);
+    throw new Error("Payslip not found");
+  }
+  const setting = await Setting.findOne({ company: req.user.company }).lean();
+  const pdf = await generatePayslipPdf(payroll.toObject(), emp, setting || {});
+  res.type("application/pdf").send(Buffer.from(pdf));
+});
+
 const markPaid = asyncHandler(async (req, res) => {
   const { paymentMode } = req.body;
 
   const payroll = await Payroll.findOne({
     _id: req.params.id,
     company: req.user.company,
-  }).populate(
-    "employee",
-    "firstName lastName employeeId designation phone salary",
-  );
+  }).populate(PAYSLIP_POPULATE);
   if (!payroll) {
     res.status(404);
     throw new Error("Payroll not found");
@@ -651,25 +675,11 @@ const markPaid = asyncHandler(async (req, res) => {
           "Dec",
         ];
         const period = `${months[(payroll.month || 1) - 1]} ${payroll.year}`;
-        const companySetting = await Setting.findOne({
-          company: req.user.company,
-        })
-          .select(
-            "companyName companyAddress logoUrl chequeLogoX chequeLogoY chequeLogoW",
-          )
-          .lean();
-        const companyInfo = {
-          name: companySetting?.companyName || "",
-          address: companySetting?.companyAddress || "",
-          logo: companySetting?.logoUrl || "",
-          chequeLogoX: companySetting?.chequeLogoX ?? 10,
-          chequeLogoY: companySetting?.chequeLogoY ?? 20,
-          chequeLogoW: companySetting?.chequeLogoW ?? 60,
-        };
+        const setting = await Setting.findOne({ company: req.user.company }).lean();
         const pdfBuffer = await generatePayslipPdf(
           payroll.toObject(),
           payroll.employee,
-          companyInfo,
+          setting || {},
         );
         await sendSalaryPaid(
           payroll.employee.phone,
@@ -713,10 +723,7 @@ const bulkMarkPaid = asyncHandler(async (req, res) => {
     month: m,
     year: y,
     status: "processed",
-  }).populate(
-    "employee",
-    "firstName lastName employeeId designation phone salary",
-  );
+  }).populate(PAYSLIP_POPULATE);
 
   if (!payrolls.length) {
     return res.json({ success: true, message: "0 payrolls marked as paid" });
@@ -749,28 +756,14 @@ const bulkMarkPaid = asyncHandler(async (req, res) => {
   // Fire WA notifications with PDF (non-blocking)
   (async () => {
     try {
-      const companySetting = await Setting.findOne({
-        company: req.user.company,
-      })
-        .select(
-          "companyName companyAddress logoUrl chequeLogoX chequeLogoY chequeLogoW",
-        )
-        .lean();
-      const companyInfo = {
-        name: companySetting?.companyName || "",
-        address: companySetting?.companyAddress || "",
-        logo: companySetting?.logoUrl || "",
-        chequeLogoX: companySetting?.chequeLogoX ?? 10,
-        chequeLogoY: companySetting?.chequeLogoY ?? 20,
-        chequeLogoW: companySetting?.chequeLogoW ?? 60,
-      };
+      const setting = await Setting.findOne({ company: req.user.company }).lean();
       for (const payroll of payrolls) {
         if (!payroll.employee?.phone) continue;
         try {
           const pdfBuffer = await generatePayslipPdf(
             payroll.toObject(),
             payroll.employee,
-            companyInfo,
+            setting || {},
           );
           await sendSalaryPaid(
             payroll.employee.phone,
@@ -1174,6 +1167,7 @@ const markSlipReceived = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  downloadPayslip,
   buildPayrollPreviews,
   getWorkingDays,
   getPayPeriod,
