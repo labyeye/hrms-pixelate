@@ -7,6 +7,8 @@ type Props = {
   staff: Staff[];
   route: [number, number][];
   points: Point[];
+  /** check-in / check-out places */
+  marks: { type: "in" | "out"; lat: number; lng: number; title: string }[];
   /** point to centre on, set by clicking a log row */
   focus: { lat: number; lng: number } | null;
   selectedId: string | null;
@@ -94,7 +96,20 @@ export default function GoogleLiveMap(props: Props) {
           fullscreenControl: false,
           gestureHandling: "greedy",
         });
-        line.current = new google.maps.Polyline({ map, strokeColor: "#FF0000", strokeWeight: 4, strokeOpacity: 0.9 });
+        // blue, Directions-style, with arrows showing which way they went
+        line.current = new google.maps.Polyline({
+          map,
+          strokeColor: "#1A73E8",
+          strokeWeight: 6,
+          strokeOpacity: 0.95,
+          icons: [
+            {
+              icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 2.5, fillColor: "#fff", fillOpacity: 1, strokeColor: "#fff", strokeWeight: 1 },
+              offset: "40px",
+              repeat: "90px",
+            },
+          ],
+        });
         setCtx({ google, map });
       })
       .catch(() => {
@@ -115,7 +130,7 @@ export default function GoogleLiveMap(props: Props) {
   useEffect(() => {
     if (!ctx) return;
     const { google, map } = ctx;
-    const { staff, route, points, selectedId } = latest.current;
+    const { staff, route, points, marks, selectedId } = latest.current;
     const seen = new Set<string>();
     const put = (key: string, lat: number, lng: number, size: number, url: string, title: string, zIndex: number, width = size, foot = size / 2) => {
       seen.add(key);
@@ -161,6 +176,9 @@ export default function GoogleLiveMap(props: Props) {
     const showRoute = route.length > 1;
     line.current.setPath(showRoute ? route.map(([lat, lng]) => ({ lat, lng })) : []);
     points.forEach((p) => put(`point:${p.no}`, p.lat, p.lng, 60, numberPin(p.no), p.title, 700 + p.no, 44, 50));
+    marks.forEach((m) =>
+      put(`mark:${m.type}`, m.lat, m.lng, 38, circleSvg(38, m.type === "in" ? "#16A34A" : "#B91C1C", "#fff", 3, m.type.toUpperCase()), m.title, 900),
+    );
     staff.forEach((s) => {
       const on = s.id === selectedId;
       const size = on ? 40 : 32;

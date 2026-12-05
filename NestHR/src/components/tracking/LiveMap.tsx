@@ -17,6 +17,8 @@ type Props = {
   selectedId: string | null;
   route: [number, number][];
   points: any[];
+  /** check-in / check-out places */
+  marks?: any[];
   /** changes when another person or day is shown */
   fitId: string;
   onSelect: (id: string) => void;
@@ -157,9 +159,30 @@ function NumberPin({ p }: { p: any }) {
   );
 }
 
+/** Where the person checked in (green IN) or out (red OUT). */
+function PunchPin({ m }: { m: any }) {
+  const draw = useDrawOnce(m.type);
+  return (
+    <Marker
+      coordinate={{ latitude: m.latitude, longitude: m.longitude }}
+      anchor={{ x: 0.5, y: 0.5 }}
+      tracksViewChanges={draw}
+      title={`${m.type === 'in' ? 'Check-in' : 'Check-out'} ${new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+      description={m.address || undefined}
+      zIndex={200}
+    >
+      <View style={styles.pinBox} collapsable={false}>
+        <View style={[styles.punch, { backgroundColor: m.type === 'in' ? '#16A34A' : '#B91C1C' }]}>
+          <Text style={styles.pinText} allowFontScaling={false}>{m.type.toUpperCase()}</Text>
+        </View>
+      </View>
+    </Marker>
+  );
+}
+
 /** Google map: staff pins, plus one person's route and numbered points. */
 const LiveMap = forwardRef<LiveMapHandle, Props>(function LiveMap(
-  { staff, selectedId, route, points, fitId, onSelect },
+  { staff, selectedId, route, points, marks = [], fitId, onSelect },
   ref,
 ) {
   const map = useRef<MapView>(null);
@@ -173,7 +196,7 @@ const LiveMap = forwardRef<LiveMapHandle, Props>(function LiveMap(
   const fit = () => {
     const all: Point[] = [
       ...line,
-      ...points.map(p => ({ latitude: p.latitude, longitude: p.longitude })),
+      ...[...points, ...marks].map(p => ({ latitude: p.latitude, longitude: p.longitude })),
       ...staff.map(s => ({ latitude: s.lat, longitude: s.lng })),
     ];
     if (!all.length) return;
@@ -234,9 +257,12 @@ const LiveMap = forwardRef<LiveMapHandle, Props>(function LiveMap(
       onMapReady={() => setReady(true)}
       toolbarEnabled={false}
     >
-      {line.length > 1 && <Polyline coordinates={line} strokeColor="#FF0000" strokeWidth={4} />}
+      {line.length > 1 && <Polyline coordinates={line} strokeColor="#1A73E8" strokeWidth={6} />}
       {points.map(p => (
         <NumberPin key={`point-${p.no}`} p={p} />
+      ))}
+      {marks.map(m => (
+        <PunchPin key={`mark-${m.type}`} m={m} />
       ))}
       {staff.map(s => (
         <StaffPin key={s.id} s={s} selected={s.id === selectedId} onPress={() => onSelect(s.id)} />
@@ -258,6 +284,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  punch: { width: 38, height: 38, borderRadius: 19, borderWidth: 3, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   pinSelected: { width: 40, height: 40, borderRadius: 20, borderWidth: 3 },
   pinText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   numBox: { width: 44, height: 60, alignItems: 'center' },

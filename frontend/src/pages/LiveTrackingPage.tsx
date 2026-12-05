@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { MapContainer, TileLayer, Marker, Polyline, Tooltip, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -210,6 +210,10 @@ export default function LiveTrackingPage() {
   const selected = located.find((l) => String(l.employee?._id) === selectedId);
   const points: any[] = selected ? timeline?.points || [] : [];
   const stops = points.filter((p) => p.type === "stop");
+  const marks: any[] = selected ? timeline?.marks || [] : [];
+  const markTitle = (m: any) =>
+    `${m.type === "in" ? "Check-in" : "Check-out"} ${hhmm(m.at)}${m.address ? `
+${m.address}` : ""}`;
   const stoppedMin = stops.reduce((s, p) => s + (p.minutes || 0), 0);
   const liveCount = located.filter((l) => freshness(l.lastLocation?.updatedAt) === "live").length;
 
@@ -443,6 +447,7 @@ export default function LiveTrackingPage() {
                       p.minutes ? ` · stayed ${mins(p.minutes)}` : ""
                     }${p.address ? `\n${p.address}` : ""}`,
                   }))}
+                  marks={marks.map((m) => ({ type: m.type, lat: m.latitude, lng: m.longitude, title: markTitle(m) }))}
                   focus={focus}
                   selectedId={selectedId}
                   onSelect={setSelectedId}
@@ -463,9 +468,23 @@ export default function LiveTrackingPage() {
                   maxZoom={19}
                 />
                 <FitBounds points={fitPoints} fitKey={fitKey} />
+                {marks.map((m) => (
+                  <Marker
+                    key={`mark-${m.type}`}
+                    position={[m.latitude, m.longitude]}
+                    zIndexOffset={600}
+                    icon={L.divIcon({
+                      className: "",
+                      iconSize: [38, 38],
+                      html: `<div style="width:38px;height:38px;border-radius:50%;border:3px solid #fff;background:${m.type === "in" ? "#16A34A" : "#B91C1C"};color:#fff;font:700 12px system-ui;display:flex;align-items:center;justify-content:center">${m.type.toUpperCase()}</div>`,
+                    })}
+                  >
+                    <Tooltip direction="top" offset={[0, -18]}>{markTitle(m)}</Tooltip>
+                  </Marker>
+                ))}
                 {selected && route.length > 1 && (
                   <>
-                    <Polyline positions={route} pathOptions={{ color: "#FF0000", weight: 4, opacity: 0.85 }} />
+                    <Polyline positions={route} pathOptions={{ color: "#1A73E8", weight: 6, opacity: 0.95 }} />
                     {points.map((p) => (
                       <Marker key={`point-${p.no}`} position={[p.latitude, p.longitude]} icon={stopIcon(p.no)} zIndexOffset={500}>
                         <Tooltip direction="top" offset={[0, -12]}>
@@ -586,9 +605,19 @@ export default function LiveTrackingPage() {
                         <td className="py-2 pr-4 pl-2" colSpan={6}>Checked in at <b>{hhmm(timeline.checkIn)}</b></td>
                       </tr>
                     )}
-                    {points.map((p) => (
+                    {points.map((p, i) => {
+                      const prev = points[i - 1];
+                      return (
+                      <Fragment key={p.no}>
+                      {prev?.leftAt && (
+                        <tr className="border-b border-gray-200 bg-[#EFF6FF] text-[#1A73E8] text-xs">
+                          <td className="py-1.5 pl-2" colSpan={6}>
+                            Travelled from point {prev.no} to point {p.no}: left <b>{hhmm(prev.leftAt)}</b>, reached <b>{hhmm(p.reachedAt)}</b>
+                            {" "}({mins(Math.max(0, Math.round((+new Date(p.reachedAt) - +new Date(prev.leftAt)) / 60000)))}, {p.kmFromPrevious} km)
+                          </td>
+                        </tr>
+                      )}
                       <tr
-                        key={p.no}
                         onClick={() => setFocus({ lat: p.latitude, lng: p.longitude })}
                         className="border-b border-gray-200 cursor-pointer hover:bg-[#F8FAFC] align-top"
                       >
@@ -608,7 +637,9 @@ export default function LiveTrackingPage() {
                         <td className="py-2 pr-4 whitespace-nowrap">{p.minutes ? mins(p.minutes) : "—"}</td>
                         <td className="py-2 whitespace-nowrap">{p.no === 1 ? "—" : `${p.kmFromPrevious} km`}</td>
                       </tr>
-                    ))}
+                      </Fragment>
+                      );
+                    })}
                     {timeline.checkOut && (
                       <tr className="bg-[#FEE2E2]">
                         <td className="py-2 pr-4 pl-2" colSpan={6}>Checked out at <b>{hhmm(timeline.checkOut)}</b></td>

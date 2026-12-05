@@ -140,6 +140,7 @@ export default function EmployeeTrack({ item, firstDate, onBack }: Props) {
           selectedId={id}
           route={tl?.route || []}
           points={points}
+          marks={tl?.marks || []}
           fitId={`${id}:${date}`}
           onSelect={() => {}}
         />
@@ -163,9 +164,15 @@ export default function EmployeeTrack({ item, firstDate, onBack }: Props) {
             {tl && points.length === 0 && (
               <Text style={styles.sub}>No movement recorded for this day.</Text>
             )}
-            {points.map(p => (
+            {points.map((p, i) => (
+              <React.Fragment key={p.no}>
+              {points[i - 1]?.leftAt && (
+                <Text style={styles.trip}>
+                  Point {points[i - 1].no} → {p.no}: left {hhmm(points[i - 1].leftAt)}, reached {hhmm(p.reachedAt)} (
+                  {mins(Math.max(0, Math.round((+new Date(p.reachedAt) - +new Date(points[i - 1].leftAt)) / 60000)))}, {p.kmFromPrevious} km)
+                </Text>
+              )}
               <TouchableOpacity
-                key={p.no}
                 style={styles.row}
                 onPress={() => map.current?.focus(p.latitude, p.longitude)}
               >
@@ -196,6 +203,7 @@ export default function EmployeeTrack({ item, firstDate, onBack }: Props) {
                   )}
                 </View>
               </TouchableOpacity>
+              </React.Fragment>
             ))}
             {tl?.checkOut && <Text style={styles.outText}>Checked out at {hhmm(tl.checkOut)}</Text>}
           </ScrollView>
@@ -244,6 +252,7 @@ const styles = StyleSheet.create({
   no: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#D50000', alignItems: 'center', justifyContent: 'center' },
   noText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   place: { fontSize: 14, color: C.black },
+  trip: { fontSize: 13, color: '#1A73E8', backgroundColor: '#EFF6FF', padding: 8, borderRadius: 6 },
   inText: { fontSize: 14, color: '#166534', paddingVertical: 6 },
   outText: { fontSize: 14, color: '#991B1B', paddingVertical: 10 },
   failed: { fontSize: 13, color: '#92400E', paddingBottom: 8 },

@@ -390,7 +390,9 @@ exports.getEmployeeTimeline = async (req, res) => {
     const log = await LocationLog.findOne({ company: companyId, employee: employeeId, date: dateStr });
     // Attendance rows are stored at server-local midnight
     const day = new Date(`${dateStr}T00:00:00`);
-    const att = await Attendance.findOne({ employee: employeeId, date: day }).select("checkIn checkOut status");
+    const att = await Attendance.findOne({ employee: employeeId, date: day }).select(
+      "checkIn checkOut status checkInLocation checkOutLocation",
+    );
 
     const events = buildTimeline(log?.pings || []);
     const gps = cleanPath(log?.pings || []);
@@ -428,6 +430,22 @@ exports.getEmployeeTimeline = async (req, res) => {
     events.filter((e) => e.type === "stop").forEach((e, i) => {
       e.address = stopPoints[i]?.address || null;
     });
+    // Where the punch happened; if the punch carried no GPS, the tracked point nearest in time (within 10 min)
+    const markAt = (type, at, loc) => {
+      if (!at) return null;
+      if (loc?.lat != null && loc?.lng != null) {
+        return { type, at, latitude: loc.lat, longitude: loc.lng, address: loc.address || null };
+      }
+      const gap = (p) => Math.abs(new Date(p.recordedAt) - at);
+      const near = [...(log?.pings || [])].sort((a, b) => gap(a) - gap(b))[0];
+      return near && gap(near) <= 10 * 60_000
+        ? { type, at, latitude: near.latitude, longitude: near.longitude, address: null }
+        : null;
+    };
+    const marks = [
+      markAt("in", att?.checkIn, att?.checkInLocation),
+      markAt("out", att?.checkOut, att?.checkOutLocation),
+    ].filter(Boolean);
     if (att?.checkIn) events.unshift({ type: "checkin", at: att.checkIn });
     if (att?.checkOut) events.push({ type: "checkout", at: att.checkOut });
 
@@ -442,6 +460,7 @@ exports.getEmployeeTimeline = async (req, res) => {
         lastPingAt: log?.lastLocation?.updatedAt || null,
         route,
         points,
+        marks,
         checkIn: att?.checkIn || null,
         checkOut: att?.checkOut || null,
         lastLocation: log?.lastLocation || null,
