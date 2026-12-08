@@ -48,6 +48,18 @@ const LABELS: Record<Freshness, string> = {
   lost: "Signal lost",
 };
 
+const STATUS: Record<string, { label: string; color: string }> = {
+  moving: { label: "Moving", color: "#16A34A" },
+  stopped: { label: "Stopped", color: "#F59E0B" },
+  offline: { label: "Offline", color: "#9CA3AF" },
+  checked_out: { label: "Checked out", color: "#9CA3AF" },
+};
+// the server's status, turned to offline if the page itself has gone stale
+const statusOf = (item: any) =>
+  item.status !== "checked_out" && freshness(item.lastLocation?.updatedAt) !== "live"
+    ? STATUS.offline
+    : STATUS[item.status] || STATUS.offline;
+
 function ago(updatedAt?: string) {
   if (!updatedAt) return "—";
   const s = Math.max(0, Math.round((Date.now() - new Date(updatedAt).getTime()) / 1000));
@@ -121,6 +133,9 @@ export default function LiveTrackingPage() {
   const [date, setDate] = useState(todayStr());
   const isToday = date === todayStr();
   const [, setTick] = useState(0);
+  // route playback: index into timeline.track, null = off
+  const [replay, setReplay] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -176,7 +191,21 @@ export default function LiveTrackingPage() {
     setFocus(null);
     setRoute([]);
     setTimeline(null);
+    setReplay(null);
+    setPlaying(false);
   }, [selectedId, date]);
+
+  const track: [number, number, string][] = timeline?.track || [];
+  useEffect(() => {
+    if (!playing) return;
+    // a whole day plays in about 30 seconds
+    const step = Math.max(1, Math.round(track.length / 150));
+    const t = setInterval(() => setReplay((i) => Math.min(track.length - 1, (i ?? 0) + step)), 200);
+    return () => clearInterval(t);
+  }, [playing, track.length]);
+  useEffect(() => {
+    if (playing && replay === track.length - 1) setPlaying(false);
+  }, [playing, replay, track.length]);
 
   // Keep the selected person's trail and timeline growing as new points arrive.
   useEffect(() => {
@@ -215,7 +244,9 @@ export default function LiveTrackingPage() {
     `${m.type === "in" ? "Check-in" : "Check-out"} ${hhmm(m.at)}${m.address ? `
 ${m.address}` : ""}`;
   const stoppedMin = stops.reduce((s, p) => s + (p.minutes || 0), 0);
-  const liveCount = located.filter((l) => freshness(l.lastLocation?.updatedAt) === "live").length;
+  const liveCount = located.filter((l) => l.onDuty && freshness(l.lastLocation?.updatedAt) === "live").length;
+  const dutyCount = located.filter((l) => l.onDuty).length;
+  const at = selected && replay != null ? track[replay] : undefined;
 
   const fitPoints: [number, number][] = selected
     ? route.length
@@ -282,7 +313,7 @@ ${m.address}` : ""}`;
                 <span className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A] animate-pulse" /> {liveCount} live
                 </span>
-                <span className="text-muted-foreground">{located.length} on duty today</span>
+                <span className="text-muted-foreground">{dutyCount} on duty now</span>
                 <span className="text-muted-foreground">Updates every {POLL_MS / 1000}s</span>
               </>
             ) : (
@@ -341,7 +372,7 @@ ${m.address}` : ""}`;
                   sorted.map((item) => {
                     const emp = item.employee;
                     const loc = item.lastLocation;
-                    const f = freshness(loc?.updatedAt, !isToday);
+                    const st = statusOf(item);
                     const id = String(emp?._id);
                     const active = id === selectedId;
                     return (
@@ -354,7 +385,7 @@ ${m.address}` : ""}`;
                       >
                         <span
                           className="w-9 h-9 rounded-full border-2 border-black text-white text-xs font-bold flex items-center justify-center shrink-0"
-                          style={{ background: COLORS[f] }}
+                          style={{ background: isToday ? st.color : COLORS.lost }}
                         >
                           {initials(emp)}
                         </span>
@@ -365,10 +396,13 @@ ${m.address}` : ""}`;
                           <span className="block text-[11px] text-muted-foreground">
                             {isToday ? (
                               <>
-                                <span style={{ color: COLORS[f] }} className="font-bold">
-                                  {LABELS[f]}
+                                <span style={{ color: st.color }} className="font-bold">
+                                  {st.label}
                                 </span>{" "}
                                 · {ago(loc?.updatedAt)}
+                                {item.status === "moving" && loc?.speed != null && ` · ${Math.round(loc.speed * 3.6)} km/h`}
+                                {loc?.battery != null && ` · ${loc.battery}%`}
+                                {loc?.mocked && <b className="text-[#B91C1C]"> · Fake GPS</b>}
                               </>
                             ) : (
                               <>Last seen {hhmm(loc?.updatedAt)}</>
@@ -422,7 +456,7 @@ ${m.address}` : ""}`;
               </button>
               {useGoogle ? (
                 <GoogleLiveMap
-                  staff={located.filter((item) =>
+                  staff={[...located.filter((item) =>
                     // once the day is over the last numbered point shows where they ended
                     String(item.employee?._id) !== selectedId || !points.length || (isToday && timeline?.onDuty),
                   ).map((item) => {
@@ -433,11 +467,11 @@ ${m.address}` : ""}`;
                       lat: item.lastLocation.latitude,
                       lng: item.lastLocation.longitude,
                       label: initials(item.employee),
-                      moving: f === "live" && (item.lastLocation?.speed ?? 0) > 1,
-                      color: COLORS[f],
+                      moving: isToday && statusOf(item) === STATUS.moving,
+                      color: isToday ? statusOf(item).color : COLORS[f],
                       title: `${item.employee?.firstName || ""} ${item.employee?.lastName || ""} · ${ago(item.lastLocation?.updatedAt)}`,
                     };
-                  })}
+                  }), ...(at ? [{ id: "replay", lat: at[0], lng: at[1], label: "▶", moving: false, color: "#7C3AED", title: hhmm(at[2]) }] : [])]}
                   route={selected ? route : []}
                   points={points.map((p) => ({
                     no: p.no,
@@ -468,6 +502,11 @@ ${m.address}` : ""}`;
                   maxZoom={19}
                 />
                 <FitBounds points={fitPoints} fitKey={fitKey} />
+                {at && (
+                  <Marker position={[at[0], at[1]]} zIndexOffset={2000} icon={pinIcon({ firstName: "▶" }, "live", true)}>
+                    <Tooltip direction="top" offset={[0, -16]}>{hhmm(at[2])}</Tooltip>
+                  </Marker>
+                )}
                 {marks.map((m) => (
                   <Marker
                     key={`mark-${m.type}`}
@@ -586,6 +625,59 @@ ${m.address}` : ""}`;
                 {timeline.pingCount} location points
               </p>
             </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4 text-xs">
+              {[
+                ["Distance", `${timeline.totalDistanceKm || 0} km`],
+                ["Travel time", mins(timeline.travelMinutes || 0)],
+                ["Idle / stop time", mins(timeline.idleMinutes || 0)],
+                ["Check-in / out", `${hhmm(timeline.checkIn)} / ${hhmm(timeline.checkOut)}`],
+              ].map(([k, v]) => (
+                <div key={k} className="border-2 border-black p-2">
+                  <p className="text-muted-foreground">{k}</p>
+                  <p className="text-sm font-bold">{v}</p>
+                </div>
+              ))}
+            </div>
+            {marks.some((m) => m.address) && (
+              <p className="text-xs mb-3">
+                {marks.filter((m) => m.address).map((m) => (
+                  <span key={m.type} className="block">
+                    <b>{m.type === "in" ? "Check-in" : "Check-out"}:</b> {m.address}
+                  </span>
+                ))}
+              </p>
+            )}
+            {timeline.mockCount > 0 && (
+              <p className="text-xs font-bold text-[#B91C1C] mb-3">
+                {timeline.mockCount} points came from a fake GPS app.
+              </p>
+            )}
+            {track.length > 1 && (
+              <div className="flex items-center gap-3 mb-4 text-xs font-bold">
+                <button
+                  onClick={() => {
+                    if (!playing && (replay == null || replay >= track.length - 1)) setReplay(0);
+                    setPlaying(!playing);
+                  }}
+                  className="border-2 border-black bg-[#024BAB] text-white px-4 py-1.5 uppercase tracking-wider"
+                >
+                  {playing ? "Pause" : "Play route"}
+                </button>
+                <input
+                  type="range"
+                  aria-label="Route playback position"
+                  min={0}
+                  max={track.length - 1}
+                  value={replay ?? 0}
+                  onChange={(e) => {
+                    setPlaying(false);
+                    setReplay(Number(e.target.value));
+                  }}
+                  className="flex-1"
+                />
+                <span className="tabular-nums w-16">{at ? hhmm(at[2]) : "—"}</span>
+              </div>
+            )}
             {points.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">

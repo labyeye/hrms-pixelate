@@ -8,7 +8,7 @@ const lastSave = new Map();
 /** Turns the day's stops and trips into points 1, 2, 3 ... */
 function buildPoints(events, pings) {
   const pts = pings
-    .filter((p) => p.latitude != null && p.longitude != null && p.recordedAt && !(p.accuracy > 100))
+    .filter((p) => p.latitude != null && p.longitude != null && p.recordedAt && !(p.accuracy > 50))
     .sort((a, b) => new Date(a.recordedAt) - new Date(b.recordedAt));
   if (!pts.length) return [];
   const first = pts[0];

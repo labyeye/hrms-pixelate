@@ -8,6 +8,7 @@ import React, {
 import { User } from '../types/hrms';
 import { authAPI, setToken, removeToken, getToken } from '../api/api';
 import { unregisterPush } from '../services/pushNotificationService';
+import { stopLiveTracking } from '../services/liveTracker';
 
 interface AuthContextType {
   user: User | null;
@@ -71,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch (err: any) {
           if (err.status === 401) {
             await removeToken();
+            await stopLiveTracking(); // keeps unsent points for after the next login
             setUser(null);
           }
         }
@@ -124,6 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await authAPI.removeCurrentSession();
     } catch {}
+    await stopLiveTracking(true);
     await unregisterPush();
     await removeToken();
     setUser(null);

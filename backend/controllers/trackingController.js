@@ -8,6 +8,7 @@ const Setting = require("../models/Setting");
 const Company = require("../models/Company");
 const Subscription = require("../models/Subscription");
 const Attendance = require("../models/Attendance");
+const { getDistanceKm, analyse, liveStatus } = require("../utils/trackMath");
 
 // Calendar day in India; plain UTC puts 00:00-05:30 on the previous day
 const dayOf = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -23,179 +24,124 @@ async function latestAddress(id, lat, lng) {
   return address;
 }
 
-// Haversine formula to compute distance between two coords in kilometers
-function getDistanceKm(lat1, lon1, lat2, lon2) {
-  const R = 6371; // Earth radius in km
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
+const MAX_SHIFT_MS = 18 * 3_600_000; // an unclosed shift stops being tracked after this
+const MAX_BATCH = 200;
+
+const num = (v) => (Number.isFinite(v) ? v : null);
+
+function toPing(b, now) {
+  const { latitude, longitude, recordedAt } = b || {};
+  if (
+    !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+    Math.abs(latitude) > 90 || Math.abs(longitude) > 180
+  ) return null;
+  // Points saved while offline arrive late with their own time; a wrong phone clock falls back to now
+  let at = recordedAt ? new Date(recordedAt) : now;
+  if (Number.isNaN(+at) || at > now) at = now;
+  return {
+    latitude,
+    longitude,
+    accuracy: num(b.accuracy),
+    speed: num(b.speed),
+    heading: num(b.heading),
+    battery: num(b.battery),
+    mocked: b.mocked === true,
+    recordedAt: at,
+  };
 }
 
-// POST /api/tracking/ping
-// Called periodically by the mobile app during work hours
-exports.recordPing = async (req, res) => {
-  try {
-    const { latitude, longitude, recordedAt } = req.body;
-    if (
-      !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-      Math.abs(latitude) > 90 || Math.abs(longitude) > 180
-    ) {
-      return res.status(400).json({ success: false, message: "Coordinates required" });
+async function addToLog(companyId, employeeId, att, pings) {
+  const date = dayOf(att.checkIn); // a night shift stays in one log
+  const key = { company: companyId, employee: employeeId, date };
+  const log = (await LocationLog.findOne(key)) || new LocationLog({ ...key, pings: [] });
+  const seen = new Set(log.pings.map((p) => +p.recordedAt)); // a retried upload must not double points
+  const fresh = pings.filter((p) => !seen.has(+p.recordedAt) && seen.add(+p.recordedAt));
+  if (fresh.length) {
+    fresh.sort((a, b) => a.recordedAt - b.recordedAt);
+    log.attendance = att._id;
+    log.pings.push(...fresh);
+    const last = fresh[fresh.length - 1];
+    const prevAt = log.lastLocation?.updatedAt || 0;
+    // a weak fix replaces the position only when nothing better came for 2 minutes
+    const best = [...fresh].reverse().find((p) => !(p.accuracy > 50)) || (last.recordedAt - prevAt > 120_000 ? last : null);
+    if (best && best.recordedAt >= prevAt) {
+      const { recordedAt, ...where } = best;
+      log.lastLocation = { ...where, updatedAt: recordedAt };
     }
-    const num = (v) => (Number.isFinite(v) ? v : null);
-    const accuracy = num(req.body.accuracy);
-    const speed = num(req.body.speed);
-    const battery = num(req.body.battery);
-
-    const companyId = req.user.company;
-    let employeeId = req.user.employee;
-
-    if (!employeeId) {
-      const emp = await Employee.findOne({ company: companyId, user: req.user._id });
-      if (!emp) {
-        return res.status(404).json({ success: false, message: "Employee profile not found" });
-      }
-      employeeId = emp._id;
-    }
-
-    // Check company setting: is GPS Live Tracking enabled?
-    const setting = await Setting.findOne({ company: companyId });
-    if (!setting?.gpsLiveTrackingEnabled) {
-      return res.json({
-        success: true,
-        message: "Live tracking is disabled for this company",
-        trackingEnabled: false,
-      });
-    }
-
-    // Check if employee has tracking enabled
-    const employee = await Employee.findById(employeeId);
-    // Nothing in the UI ever set the per-employee flag, so tracking never started: the company switch decides.
-    if (!employee) {
-      return res.json({
-        success: true,
-        message: "Live tracking is not active for this employee",
-        trackingEnabled: false,
-      });
-    }
-
-    // Duty-Hour Guard: check if employee has checked in and not yet checked out today
-    const now = new Date();
-
-    // Attendance has no company field (the employee already scopes it), and check-in stores the row
-    // at server-local midnight — match it the same way the attendance controller does.
-    const today = new Date(now);
-    today.setHours(0, 0, 0, 0);
-    const attendance = await Attendance.findOne({
-      employee: employeeId,
-      date: today,
-    });
-
-    // If no check-in yet, or already checked out: do not record
-    const hasPunchedIn = !!attendance?.checkIn;
-    const hasPunchedOut = !!attendance?.checkOut;
-
-    if (!hasPunchedIn || hasPunchedOut) {
-      if (hasPunchedOut) {
-        // final save of the day's points
-        const key = { company: companyId, employee: employeeId, date: dayOf(attendance.checkOut) };
-        LocationLog.findOne(key)
-          .then((log) => log && saveVisits(key, buildPoints(buildTimeline(log.pings), log.pings), true))
-          .catch((err) => console.error("Saving visit log failed:", err.message));
-      }
-      return res.json({
-        success: true,
-        message: hasPunchedOut ? "Shift ended (punched out)" : "Shift not started (not punched in)",
-        trackingEnabled: true,
-        dutyActive: false,
-      });
-    }
-
-    // Points saved while offline arrive late with their own time; a wrong phone clock falls back to now
-    let pingTime = recordedAt ? new Date(recordedAt) : now;
-    if (Number.isNaN(+pingTime) || pingTime > now) pingTime = now;
-    if (+pingTime < +new Date(attendance.checkIn) - 60_000) {
-      return res.json({ success: true, data: { dutyActive: true, skipped: true } });
-    }
-    const todayStr = dayOf(pingTime);
-    const newPing = {
-      latitude,
-      longitude,
-      accuracy,
-      speed,
-      battery,
-      recordedAt: pingTime,
-    };
-
-    let log = await LocationLog.findOne({
-      company: companyId,
-      employee: employeeId,
-      date: todayStr,
-    });
-
-    let additionalDist = 0;
-    const newest = !log?.lastLocation?.updatedAt || pingTime >= log.lastLocation.updatedAt;
-    const weak = accuracy != null && accuracy > 100; // a weak fix can be far off, so it adds no km
-    if (newest && !weak && log && log.lastLocation?.latitude && log.lastLocation?.longitude) {
-      const dist = getDistanceKm(
-        log.lastLocation.latitude,
-        log.lastLocation.longitude,
-        latitude,
-        longitude,
-      );
-      // Filter out small GPS jitter (< 30 meters) and absurd jumps (> 150 km/h)
-      const hours = (pingTime - log.lastLocation.updatedAt) / 3_600_000;
-      if (dist >= 0.03 && dist < 50 && dist <= Math.max(0.2, hours * 150)) {
-        additionalDist = dist;
-      }
-    }
-
-    if (!log) {
-      log = new LocationLog({
-        company: companyId,
-        employee: employeeId,
-        date: todayStr,
-        pings: [newPing],
-        lastLocation: {
-          latitude,
-          longitude,
-          accuracy,
-          speed: speed ?? null,
-          battery,
-          updatedAt: pingTime,
-        },
-        totalDistanceKm: 0,
-      });
-    } else {
-      log.pings.push(newPing);
-      // a weak fix replaces the position only when nothing better came for 2 minutes
-      if (newest && (!weak || pingTime - (log.lastLocation?.updatedAt || 0) > 120_000)) {
-        log.lastLocation = { latitude, longitude, accuracy, speed, battery, updatedAt: pingTime };
-      }
-      log.totalDistanceKm = Math.round((log.totalDistanceKm + additionalDist) * 100) / 100;
-    }
-
+    log.totalDistanceKm = analyse(log.pings).km;
     await log.save();
-    const visitKey = { company: companyId, employee: employeeId, date: todayStr };
-    saveVisits(visitKey, buildPoints(buildTimeline(log.pings), log.pings)).catch((err) =>
+  }
+  const done = !!att.checkOut;
+  if (fresh.length || done) {
+    saveVisits(key, buildPoints(analyse(log.pings).events, log.pings), done).catch((err) =>
       console.error("Saving visit log failed:", err.message),
     );
+  }
+  return fresh.length;
+}
 
-    res.json({
-      success: true,
-      data: {
-        totalDistanceKm: log.totalDistanceKm,
-        pingCount: log.pings.length,
-        dutyActive: true,
-      },
-    });
+/** Stores points that fall inside a check-in..check-out window, however late they arrive. */
+async function ingest(req, res, raw) {
+  const companyId = req.user.company;
+  let employeeId = req.user.employee;
+  if (!employeeId) {
+    const emp = await Employee.findOne({ company: companyId, user: req.user._id });
+    if (!emp) return res.status(404).json({ success: false, message: "Employee profile not found" });
+    employeeId = emp._id;
+  }
+  const setting = await Setting.findOne({ company: companyId });
+  if (!setting?.gpsLiveTrackingEnabled) {
+    return res.json({ success: true, message: "Live tracking is disabled for this company", trackingEnabled: false });
+  }
+
+  const now = new Date();
+  const shifts = await Attendance.find({
+    employee: employeeId,
+    date: { $gte: new Date(+now - 4 * 86_400_000) },
+    checkIn: { $ne: null },
+  })
+    .select("checkIn checkOut")
+    .lean();
+  const endOf = (a) => +(a.checkOut || +a.checkIn + MAX_SHIFT_MS);
+  const byShift = new Map();
+  for (const p of raw.map((b) => toPing(b, now)).filter(Boolean)) {
+    const att = shifts.find((a) => p.recordedAt >= +a.checkIn - 60_000 && p.recordedAt <= endOf(a));
+    if (!att) continue; // off duty: never stored
+    if (!byShift.has(att)) byShift.set(att, []);
+    byShift.get(att).push(p);
+  }
+  let accepted = 0;
+  for (const [att, pings] of byShift) accepted += await addToLog(companyId, employeeId, att, pings);
+
+  const dutyActive = shifts.some((a) => !a.checkOut && now - a.checkIn < MAX_SHIFT_MS);
+  res.json({
+    success: true,
+    trackingEnabled: true,
+    ...(dutyActive ? {} : { dutyActive: false }),
+    data: { dutyActive, accepted },
+  });
+}
+
+// POST /api/tracking/pings  { points: [...] }  (current app: batches)
+exports.recordPings = async (req, res) => {
+  try {
+    const points = req.body?.points;
+    if (!Array.isArray(points) || !points.length || points.length > MAX_BATCH) {
+      return res.status(400).json({ success: false, message: `Send 1 to ${MAX_BATCH} points` });
+    }
+    await ingest(req, res, points);
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// POST /api/tracking/ping  (single point: duty check, and older app versions)
+exports.recordPing = async (req, res) => {
+  try {
+    if (!toPing(req.body, new Date())) {
+      return res.status(400).json({ success: false, message: "Coordinates required" });
+    }
+    await ingest(req, res, [req.body]);
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -211,12 +157,37 @@ exports.getLiveTracking = async (req, res) => {
       ? req.query.date
       : dayOf(new Date());
 
-    const logs = await LocationLog.find({
+    // today also lists a night shift that started yesterday and is still open
+    const isToday = todayStr === dayOf(new Date());
+    const found = await LocationLog.find({
       company: companyId,
-      date: todayStr,
+      date: isToday ? { $in: [todayStr, dayOf(Date.now() - 86_400_000)] } : todayStr,
     })
       .populate("employee", "firstName lastName employeeId designation avatar department phone")
-      .select("employee lastLocation totalDistanceKm updatedAt");
+      .select({ employee: 1, date: 1, lastLocation: 1, totalDistanceKm: 1, attendance: 1, pings: { $slice: -30 } })
+      .lean();
+    const open = new Set(
+      (
+        await Attendance.find({
+          employee: { $in: found.map((l) => l.employee?._id).filter(Boolean) },
+          date: { $gte: new Date(Date.now() - 2 * 86_400_000) },
+          checkIn: { $gte: new Date(Date.now() - MAX_SHIFT_MS) },
+          checkOut: null,
+        })
+          .select("_id")
+          .lean()
+      ).map((a) => String(a._id)),
+    );
+    const logs = found
+      .filter((l) => l.date === todayStr || open.has(String(l.attendance)))
+      .map(({ pings, ...l }) => {
+        const onDuty = isToday && open.has(String(l.attendance));
+        return {
+          ...l,
+          onDuty,
+          status: onDuty ? liveStatus(pings || [], l.lastLocation?.updatedAt) : "checked_out",
+        };
+      });
 
     const setting = await Setting.findOne({ company: companyId }).select("gpsLiveTrackingEnabled");
     const seen = new Set(logs.map((l) => String(l.employee?._id)));
@@ -280,97 +251,6 @@ exports.getEmployeeRouteHistory = async (req, res) => {
 
 // GET /api/tracking/timeline/:employeeId?date=YYYY-MM-DD
 // The day as a story: check-in, each place they stopped (with address), each trip between stops, check-out.
-const STOP_RADIUS_KM = 0.12; // points within 120 m of each other count as one place
-const STOP_MIN_MS = 5 * 60 * 1000; // staying 5+ minutes counts as a stop
-
-function buildTimeline(pings) {
-  const pts = pings
-    .filter((p) => p.latitude != null && p.longitude != null && p.recordedAt)
-    .sort((a, b) => new Date(a.recordedAt) - new Date(b.recordedAt));
-  const clusters = [];
-  for (const p of pts) {
-    const c = clusters[clusters.length - 1];
-    if (c && getDistanceKm(c.lat, c.lng, p.latitude, p.longitude) <= STOP_RADIUS_KM) {
-      c.points.push(p);
-      c.to = p.recordedAt;
-    } else {
-      clusters.push({ lat: p.latitude, lng: p.longitude, from: p.recordedAt, to: p.recordedAt, points: [p] });
-    }
-  }
-  const events = [];
-  let trip = null;
-  const addTripPoint = (p) => {
-    if (!trip) trip = { type: "move", from: p.recordedAt, to: p.recordedAt, km: 0, last: p };
-    else {
-      const d = getDistanceKm(trip.last.latitude, trip.last.longitude, p.latitude, p.longitude);
-      if (d >= 0.03 && d < 50) trip.km += d;
-      trip.to = p.recordedAt;
-      trip.last = p;
-    }
-  };
-  const closeTrip = () => {
-    if (trip && trip.km >= 0.05) {
-      events.push({ type: "move", from: trip.from, to: trip.to, km: Math.round(trip.km * 100) / 100 });
-    }
-    trip = null;
-  };
-  for (const c of clusters) {
-    const dur = new Date(c.to) - new Date(c.from);
-    if (dur >= STOP_MIN_MS) {
-      addTripPoint(c.points[0]);
-      closeTrip();
-      const n = c.points.length;
-      events.push({
-        type: "stop",
-        from: c.from,
-        to: c.to,
-        minutes: Math.round(dur / 60000),
-        latitude: c.points.reduce((s, p) => s + p.latitude, 0) / n,
-        longitude: c.points.reduce((s, p) => s + p.longitude, 0) / n,
-      });
-      trip = { type: "move", from: c.to, to: c.to, km: 0, last: c.points[n - 1] };
-    } else {
-      c.points.forEach(addTripPoint);
-    }
-  }
-  closeTrip();
-
-  // Merge "stop, short hop, stop" at the same place into one longer stop (GPS drift, moving between rooms).
-  const merged = [];
-  for (const e of events) {
-    const prev = merged[merged.length - 1];
-    const prev2 = merged[merged.length - 2];
-    if (e.type === "stop" && prev?.type === "move" && prev.km < 0.25 && prev2?.type === "stop" &&
-        getDistanceKm(prev2.latitude, prev2.longitude, e.latitude, e.longitude) < 0.25) {
-      merged.pop();
-      prev2.to = e.to;
-      prev2.minutes = Math.round((new Date(e.to) - new Date(prev2.from)) / 60000);
-      continue;
-    }
-    if (e.type === "stop" && prev?.type === "stop" &&
-        getDistanceKm(prev.latitude, prev.longitude, e.latitude, e.longitude) < 0.25) {
-      prev.to = e.to;
-      prev.minutes = Math.round((new Date(e.to) - new Date(prev.from)) / 60000);
-      continue;
-    }
-    merged.push(e);
-  }
-  return merged;
-}
-
-// Points worth drawing: skips weak GPS fixes and the small wobble of a phone that is standing still.
-function cleanPath(pings) {
-  const out = [];
-  const pts = pings
-    .filter((p) => p.latitude != null && p.longitude != null && !(p.accuracy > 100))
-    .sort((a, b) => new Date(a.recordedAt) - new Date(b.recordedAt));
-  for (const p of pts) {
-    const prev = out[out.length - 1];
-    if (!prev || getDistanceKm(prev[0], prev[1], p.latitude, p.longitude) >= 0.03) out.push([p.latitude, p.longitude]);
-  }
-  return out;
-}
-
 exports.getEmployeeTimeline = async (req, res) => {
   try {
     const companyId = req.user.company;
@@ -394,9 +274,10 @@ exports.getEmployeeTimeline = async (req, res) => {
       "checkIn checkOut status checkInLocation checkOutLocation",
     );
 
-    const events = buildTimeline(log?.pings || []);
-    const gps = cleanPath(log?.pings || []);
-    let points = buildPoints(buildTimeline(log?.pings || []), log?.pings || []);
+    const day_ = analyse(log?.pings || []);
+    const events = day_.events.map((e) => ({ ...e }));
+    const gps = day_.path;
+    let points = buildPoints(day_.events, log?.pings || []);
     const visitKey = { company: companyId, employee: emp._id, date: dateStr };
     try {
       points = await saveVisits(visitKey, points); // also fills in days from before this feature
@@ -454,7 +335,12 @@ exports.getEmployeeTimeline = async (req, res) => {
       data: {
         employee: emp,
         date: dateStr,
-        totalDistanceKm: log?.totalDistanceKm || 0,
+        totalDistanceKm: day_.km,
+        travelMinutes: day_.travelMinutes,
+        idleMinutes: day_.idleMinutes,
+        mockCount: (log?.pings || []).filter((p) => p.mocked).length,
+        // for route playback: [lat, lng, time]
+        track: day_.points.map((p) => [p.latitude, p.longitude, p.recordedAt]),
         pingCount: log?.pings?.length || 0,
         firstPingAt: log?.pings?.[0]?.recordedAt || null,
         lastPingAt: log?.lastLocation?.updatedAt || null,

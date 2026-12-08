@@ -7,6 +7,8 @@ const locationPingSchema = new mongoose.Schema(
     accuracy: { type: Number },
     speed: { type: Number }, // speed in m/s if available
     battery: { type: Number }, // battery percentage (0-100)
+    heading: { type: Number },
+    mocked: { type: Boolean },
     recordedAt: { type: Date, default: Date.now },
   },
   { _id: false },
@@ -31,6 +33,8 @@ const locationLogSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    // The shift (check-in row) these points belong to
+    attendance: { type: mongoose.Schema.Types.ObjectId, ref: "Attendance" },
     // Array of recorded breadcrumb coordinates throughout the duty shift
     pings: [locationPingSchema],
     // Cached latest location for fast dashboard rendering
@@ -40,6 +44,8 @@ const locationLogSchema = new mongoose.Schema(
       accuracy: Number,
       speed: Number,
       battery: Number,
+      heading: Number,
+      mocked: Boolean,
       updatedAt: Date,
     },
     // Total estimated distance traveled in kilometers today

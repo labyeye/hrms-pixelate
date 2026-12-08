@@ -3,8 +3,8 @@ import { AppState, DeviceEventEmitter } from 'react-native';
 import { getCurrentPosition } from '../utils/location';
 import { trackingAPI } from '../api/api';
 import { useAuth } from '../contexts/AuthContext';
+import '../utils/location';
 import {
-  isLiveTrackingRunning,
   requestBackgroundLocationPermission,
   startLiveTracking,
   stopLiveTracking,
@@ -27,7 +27,6 @@ export function useLiveTracking() {
     let asked = false;
 
     const check = async () => {
-      if (isLiveTrackingRunning()) return;
       try {
         const coords = await getCurrentPosition();
         if (!coords || !alive) return;
@@ -37,11 +36,9 @@ export function useLiveTracking() {
           accuracy: coords.accuracy,
           recordedAt: new Date().toISOString(),
         });
-        const onDuty =
-          res?.trackingEnabled !== false &&
-          res?.dutyActive !== false &&
-          res?.data?.dutyActive === true;
-        if (!onDuty || !alive) return;
+        if (res?.trackingEnabled === false) return stopLiveTracking(true);
+        if (res?.data?.dutyActive === false) return stopLiveTracking();
+        if (res?.data?.dutyActive !== true || !alive) return;
         if (!asked) {
           asked = true;
           await requestBackgroundLocationPermission();
@@ -60,17 +57,17 @@ export function useLiveTracking() {
       'change',
       st => st === 'active' && check(),
     );
-    const attSub = DeviceEventEmitter.addListener('attendance:changed', () =>
-      // Check-out: the next ping is refused and the tracker stops itself. Check-in: start now.
-      setTimeout(check, 1500),
-    );
+    const attSub = DeviceEventEmitter.addListener('attendance:changed', (e: any) => {
+      if (e?.action === 'checkout') stopLiveTracking();
+      else setTimeout(check, 1500);
+    });
 
     return () => {
       alive = false;
       clearInterval(timer);
       appSub.remove();
       attSub.remove();
-      stopLiveTracking();
+      // Do not stop tracking here: swiping the app away also unmounts. Logout stops it (AuthContext).
     };
   }, [user]);
 }

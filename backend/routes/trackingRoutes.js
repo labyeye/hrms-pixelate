@@ -6,6 +6,7 @@ const { protect, authorize } = require("../middleware/auth");
 
 // Mobile ping (employees send their current coordinates)
 router.post("/ping", protect, trackingController.recordPing);
+router.post("/pings", protect, trackingController.recordPings);
 
 // Live map view of all tracked field staff (admin, hr)
 router.get(

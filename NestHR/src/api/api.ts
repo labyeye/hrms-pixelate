@@ -839,6 +839,8 @@ export const trackingAPI = {
     recordedAt?: string;
   }) =>
     request('/tracking/ping', { method: 'POST', body: JSON.stringify(body) }),
+  pings: (points: object[]) =>
+    request('/tracking/pings', { method: 'POST', body: JSON.stringify({ points }) }),
   getLive: (date?: string) =>
     request(`/tracking/live${date ? `?date=${date}` : ''}`),
   findPlaces: (q: string) =>

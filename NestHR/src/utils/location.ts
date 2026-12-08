@@ -18,6 +18,8 @@ export async function requestSelfMarkPermissions(): Promise<boolean> {
 // Use Google Play Services (fused GPS + Wi-Fi + cell) on Android for faster, more accurate fixes.
 Geolocation.setRNConfiguration({
   skipPermissionRequests: true,
+  authorizationLevel: 'always',
+  enableBackgroundLocationUpdates: true,
   locationProvider: 'playServices',
 } as any);
 
@@ -49,6 +51,16 @@ export function getPreciseLocation(
       { enableHighAccuracy: true, distanceFilter: 0, interval: 1000, fastestInterval: 500 } as any,
     );
     const timer = setTimeout(() => finish(), budgetMs);
+    // The library has one native watch: if another is running, its distance filter applies to ours
+    // and a person standing still gets nothing. A one-off request is not affected.
+    Geolocation.getCurrentPosition(
+      pos => {
+        if (!best || pos.coords.accuracy < best.accuracy) best = pos.coords;
+        if (pos.coords.accuracy <= targetAccuracy) finish();
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: budgetMs, maximumAge: 0 },
+    );
   });
 }
 
