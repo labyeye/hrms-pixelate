@@ -168,7 +168,16 @@ const getMyEmployee = asyncHandler(async (req, res) => {
   res.json({ success: true, data: employee });
 });
 
+// Older mobile builds send `joiningDate`; the stored field is `joinDate`.
+const acceptJoiningDate = (req, res, next) => {
+  if (req.body && !req.body.joinDate && req.body.joiningDate) {
+    req.body.joinDate = req.body.joiningDate;
+  }
+  next();
+};
+
 const createEmployee = [
+  acceptJoiningDate,
   validateBody(createSchema),
   asyncHandler(async (req, res) => {
     const {
@@ -400,6 +409,7 @@ const createEmployee = [
 ];
 
 const updateEmployee = [
+  acceptJoiningDate,
   validateBody(updateSchema),
   asyncHandler(async (req, res) => {
     const employee = await Employee.findOne({
@@ -415,6 +425,7 @@ const updateEmployee = [
       "firstName",
       "lastName",
       "designation",
+      "joinDate",
       "phone",
       "department",
       "employmentType",
@@ -507,6 +518,8 @@ const updateEmployee = [
     for (const key of allowed) {
       if (req.body[key] !== undefined) {
         const val = req.body[key];
+        // A blank joining date must not wipe the saved one.
+        if (key === "joinDate" && !val) continue;
         employee[key] =
           (objectIdFields.has(key) || enumFields.has(key)) && val === ""
             ? undefined
