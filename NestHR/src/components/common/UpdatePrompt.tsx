@@ -35,7 +35,6 @@ const isOlder = (a: string, b: string) => {
 };
 
 const SNOOZE_KEY = 'nesthr:update:snooze'; // { version, until }
-const SKIP_KEY = 'nesthr:update:skip'; // version the user chose "Not now" for
 const SNOOZE_MS = 24 * 60 * 60 * 1000;
 
 // Checks the backend on launch. Older than latestVersion -> dismissible
@@ -56,14 +55,9 @@ export default function UpdatePrompt() {
         const data: VersionInfo = r.data;
         let hide = false;
         try {
-          const [skip, snooze] = await Promise.all([
-            AsyncStorage.getItem(SKIP_KEY),
-            AsyncStorage.getItem(SNOOZE_KEY),
-          ]);
+          const snooze = await AsyncStorage.getItem(SNOOZE_KEY);
           const sn = snooze ? JSON.parse(snooze) : null;
-          hide =
-            skip === data.latestVersion ||
-            (sn?.version === data.latestVersion && sn.until > Date.now());
+          hide = sn?.version === data.latestVersion && sn.until > Date.now();
         } catch {
           /* storage unavailable: just show it */
         }
@@ -76,8 +70,15 @@ export default function UpdatePrompt() {
     return () => ctrl.abort();
   }, []);
 
-  const close = (key: string, value: string) => {
-    AsyncStorage.setItem(key, value).catch(() => {});
+  // Hides the prompt for a day; it comes back on a later launch.
+  const updateLater = () => {
+    AsyncStorage.setItem(
+      SNOOZE_KEY,
+      JSON.stringify({
+        version: info?.latestVersion,
+        until: Date.now() + SNOOZE_MS,
+      }),
+    ).catch(() => {});
     setDismissed(true);
   };
 
@@ -111,26 +112,9 @@ export default function UpdatePrompt() {
             <Text style={s.primaryText}>Update now</Text>
           </TouchableOpacity>
           {!force && (
-            <View style={s.laterRow}>
-              <TouchableOpacity
-                onPress={() =>
-                  close(
-                    SNOOZE_KEY,
-                    JSON.stringify({
-                      version: info.latestVersion,
-                      until: Date.now() + SNOOZE_MS,
-                    }),
-                  )
-                }
-              >
-                <Text style={s.later}>Remind me later</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => close(SKIP_KEY, info.latestVersion)}
-              >
-                <Text style={s.later}>Not now</Text>
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity onPress={updateLater}>
+              <Text style={s.later}>Update later</Text>
+            </TouchableOpacity>
           )}
         </View>
       </View>
@@ -188,7 +172,6 @@ const s = StyleSheet.create({
     marginTop: 6,
   },
   primaryText: { fontFamily: FONT.bold, fontSize: 14, color: C.white },
-  laterRow: { flexDirection: 'row', gap: 24 },
   later: {
     fontFamily: FONT.bold,
     fontSize: 13,
