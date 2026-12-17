@@ -116,7 +116,11 @@ async function ingest(req, res, raw) {
   const byShift = new Map();
   for (const p of raw.map((b) => toPing(b, now)).filter(Boolean)) {
     const att = shifts.find((a) => p.recordedAt >= +a.checkIn - 60_000 && p.recordedAt <= endOf(a));
-    if (!att) continue; // off duty: never stored
+    if (!att) {
+      // off duty: never stored. Logged so a phone with a wrong clock is easy to spot.
+      console.log(`[tracking] dropped ping emp=${employeeId} at=${p.recordedAt.toISOString()} now=${now.toISOString()} duties=${shifts.length}`);
+      continue;
+    }
     if (!byShift.has(att)) byShift.set(att, []);
     byShift.get(att).push(p);
   }
