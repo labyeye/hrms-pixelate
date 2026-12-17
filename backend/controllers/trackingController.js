@@ -127,6 +127,7 @@ async function ingest(req, res, raw) {
   let accepted = 0;
   for (const [att, pings] of byShift) accepted += await addToLog(companyId, employeeId, att, pings);
 
+  console.log(`[tracking] emp=${employeeId} received=${raw.length} accepted=${accepted}`);
   const dutyActive = shifts.some((a) => !a.checkOut && now - a.checkIn < MAX_SHIFT_MS);
   res.json({
     success: true,
