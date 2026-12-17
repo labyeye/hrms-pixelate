@@ -8,3 +8,6 @@
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
 # Add any project specific keep options here:
+
+# Release (R8) must not rename or strip the native tracking service, module and receiver
+-keep class com.nesthr.** { *; }

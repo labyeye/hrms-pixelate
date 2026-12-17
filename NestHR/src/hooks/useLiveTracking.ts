@@ -5,6 +5,7 @@ import { trackingAPI } from '../api/api';
 import { useAuth } from '../contexts/AuthContext';
 import '../utils/location';
 import {
+  askMissingPermissions,
   requestBackgroundLocationPermission,
   startLiveTracking,
   stopLiveTracking,
@@ -49,13 +50,18 @@ export function useLiveTracking() {
       }
     };
 
+    askMissingPermissions(); // asks for what is still missing, at most once a day
     check();
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') check();
     }, CHECK_MS);
     const appSub = AppState.addEventListener(
       'change',
-      st => st === 'active' && check(),
+      st => {
+        if (st !== 'active') return;
+        askMissingPermissions();
+        check();
+      },
     );
     const attSub = DeviceEventEmitter.addListener('attendance:changed', (e: any) => {
       if (e?.action === 'checkout') stopLiveTracking();

@@ -35,7 +35,7 @@ const isOlder = (a: string, b: string) => {
 };
 
 const SNOOZE_KEY = 'nesthr:update:snooze'; // { version, until }
-const SNOOZE_MS = 24 * 60 * 60 * 1000;
+const SNOOZE_MS = 3 * 60 * 60 * 1000; // "Update later" hides it for 3 hours, then it shows again on the next open
 
 // Checks the backend on launch. Older than latestVersion -> dismissible
 // "Update available"; older than minVersion -> blocking, no dismiss.
@@ -70,7 +70,7 @@ export default function UpdatePrompt() {
     return () => ctrl.abort();
   }, []);
 
-  // Hides the prompt for a day; it comes back on a later launch.
+  // Hides the prompt for 3 hours; it comes back on the next launch after that.
   const updateLater = () => {
     AsyncStorage.setItem(
       SNOOZE_KEY,

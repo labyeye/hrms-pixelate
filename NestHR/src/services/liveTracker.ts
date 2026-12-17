@@ -1,4 +1,4 @@
-import { Alert, NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import { Alert, Linking, NativeModules, PermissionsAndroid, Platform, type Permission } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
 import { createAsyncStorage } from '@react-native-async-storage/async-storage';
 import { getToken, trackingAPI } from '../api/api';
@@ -12,6 +12,57 @@ import { API_BASE_URL } from '../config/env';
  */
 
 const NestTracking = NativeModules.NestTracking;
+
+let asking = false;
+
+/**
+ * Android: called on app open. Asks for whatever is still not allowed (location, notifications, "all the time"
+ * location), but at most once a day: said no today, asked again tomorrow. Once Android stops showing its own
+ * dialog, sends the person to Settings.
+ */
+const ASKED_KEY = 'permAskedOn';
+const today = () => new Date().toLocaleDateString('en-CA');
+
+export async function askMissingPermissions() {
+  if (Platform.OS !== 'android' || asking) return;
+  asking = true;
+  try {
+    const { PERMISSIONS, RESULTS } = PermissionsAndroid;
+    const v = Number(Platform.Version);
+    const wanted: [Permission, string][] = [[PERMISSIONS.ACCESS_FINE_LOCATION, 'Location']];
+    if (v >= 33) wanted.push([PERMISSIONS.POST_NOTIFICATIONS, 'Notifications']);
+    const bgMissing =
+      v >= 29 && !(await PermissionsAndroid.check(PERMISSIONS.ACCESS_BACKGROUND_LOCATION));
+    let anyMissing = bgMissing;
+    for (const [perm] of wanted) if (!(await PermissionsAndroid.check(perm))) anyMissing = true;
+    if (!anyMissing) return;
+    if ((await store.getItem(ASKED_KEY).catch(() => null)) === today()) return; // already asked today
+    await store.setItem(ASKED_KEY, today()).catch(() => {});
+    for (const [perm, name] of wanted) {
+      if (await PermissionsAndroid.check(perm)) continue;
+      const res = await PermissionsAndroid.request(perm);
+      if (res === RESULTS.GRANTED) continue;
+      await new Promise<void>(done =>
+        Alert.alert(
+          `${name} is off`,
+          `NestHR needs ${name.toLowerCase()} to work properly (attendance and live duty tracking). Please allow it in Settings.`,
+          [
+            { text: 'Later', style: 'cancel', onPress: () => done() },
+            { text: 'Open settings', onPress: () => { Linking.openSettings(); done(); } },
+          ],
+          { onDismiss: () => done() },
+        ),
+      );
+      return; // one thing at a time; the rest is asked tomorrow
+    }
+    // "Allow all the time" only matters for live duty tracking; asked once the basics are in place
+    if (bgMissing) await requestBackgroundLocationPermission();
+  } catch {
+    // never block the app on a permission prompt
+  } finally {
+    asking = false;
+  }
+}
 
 /** Asks for "Allow all the time", and tells the user what breaks without it. */
 export async function requestBackgroundLocationPermission(): Promise<boolean> {

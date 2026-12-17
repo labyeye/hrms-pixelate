@@ -139,7 +139,8 @@ class TrackingService : Service() {
 
   private val onLocation = object : LocationCallback() {
     override fun onLocationResult(result: LocationResult) {
-      result.locations.forEach(::record)
+      // One bad fix must never kill the process: a crash here restarts the service and repeats every 5 s
+      result.locations.forEach { try { record(it) } catch (e: Exception) {} }
     }
   }
 
@@ -156,6 +157,11 @@ class TrackingService : Service() {
       )
     } catch (e: Exception) {
       stopSelf() // permission removed, or the system refused a background start
+      return START_NOT_STICKY
+    }
+    // The system restarts a killed sticky service with no intent: after check-out that must not resume tracking
+    if (intent == null && TrackingConfig.since(this) == 0L) {
+      stopSelf()
       return START_NOT_STICKY
     }
     if (finishing) {
