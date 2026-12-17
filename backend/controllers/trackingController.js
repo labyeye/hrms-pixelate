@@ -80,6 +80,16 @@ async function addToLog(companyId, employeeId, att, pings) {
   return fresh.length;
 }
 
+/** Check-in is the first point of the day: staff shows on the live map at once, without waiting for the app's first ping. */
+exports.seedFromCheckIn = async (companyId, att) => {
+  const { lat, lng, accuracy } = att.checkInLocation || {};
+  if (!att.checkIn || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  const setting = await Setting.findOne({ company: companyId }).select("gpsLiveTrackingEnabled").lean();
+  if (!setting?.gpsLiveTrackingEnabled) return;
+  const ping = toPing({ latitude: lat, longitude: lng, accuracy, recordedAt: att.checkIn }, new Date());
+  if (ping) await addToLog(companyId, att.employee, att, [ping]);
+};
+
 /** Stores points that fall inside a check-in..check-out window, however late they arrive. */
 async function ingest(req, res, raw) {
   const companyId = req.user.company;

@@ -815,6 +815,10 @@ const selfMarkAttendance = asyncHandler(async (req, res) => {
     )
     .catch(() => {});
 
+  if (action === "checkin" && record.checkIn) {
+    require("./trackingController").seedFromCheckIn(req.user.company, record).catch(() => {});
+  }
+
   const pendingApproval =
     action === "checkin" && outOfRange && !!record.approvalPending;
   if (!pendingApproval) {
