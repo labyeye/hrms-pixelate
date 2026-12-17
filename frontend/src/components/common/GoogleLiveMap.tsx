@@ -67,6 +67,20 @@ function bearing(a: { lat: number; lng: number }, b: { lat: number; lng: number 
 
 const GLIDE_MS = 4000;
 
+// Plain, light grey base map (delivery-app look): no shops/transit, faint labels, white roads.
+const PLAIN_MAP = [
+  { elementType: "geometry", stylers: [{ saturation: -100 }, { lightness: 35 }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#8a8f98" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#f5f6f7" }, { weight: 2 }] },
+  { featureType: "poi", stylers: [{ visibility: "off" }] },
+  { featureType: "transit", stylers: [{ visibility: "off" }] },
+  { featureType: "road", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+  { featureType: "road", elementType: "geometry.fill", stylers: [{ color: "#ffffff" }] },
+  { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#e3e6ea" }] },
+  { featureType: "landscape", elementType: "geometry", stylers: [{ color: "#f1f2f4" }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#dfe6ee" }] },
+];
+
 /** Google map with staff pins, the selected person's route and numbered points. */
 export default function GoogleLiveMap(props: Props) {
   const { fitPoints, fitKey } = props;
@@ -95,6 +109,7 @@ export default function GoogleLiveMap(props: Props) {
           streetViewControl: false,
           fullscreenControl: false,
           gestureHandling: "greedy",
+          styles: PLAIN_MAP, // muted base map so the blue route stands out
         });
         // blue, Directions-style, with arrows showing which way they went
         line.current = new google.maps.Polyline({
