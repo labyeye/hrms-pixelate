@@ -93,8 +93,15 @@ async function processDate(targetDate, istMinutesNow, onlyCompany) {
 
     // Two queries for the whole company instead of one or two per employee.
     const ids = companyEmps.map((e) => e._id);
-    const [attRows, leaveRows] = await Promise.all([
-      Attendance.find({ employee: { $in: ids }, date: targetDate }),
+    // Punches/leaves are stored at server-local (IST) midnight, this job uses UTC midnight: fetch the whole day.
+    const [dayRows, leaveRows] = await Promise.all([
+      Attendance.find({
+        employee: { $in: ids },
+        date: {
+          $gte: new Date(targetDate.getTime() - 12 * 3600000),
+          $lt: new Date(targetDate.getTime() + 12 * 3600000),
+        },
+      }),
       Leave.find({
         employee: { $in: ids },
         status: "approved",
@@ -104,7 +111,15 @@ async function processDate(targetDate, istMinutesNow, onlyCompany) {
         .select("employee leaveType deductSalary")
         .lean(),
     ]);
-    const attByEmp = new Map(attRows.map((a) => [String(a.employee), a]));
+    const attByEmp = new Map();
+    // ponytail: rows in the other date format are only skipped, so half-day/OT rules still don't run on them.
+    // Unify the stored date across all writers before enabling those (it changes payroll).
+    const otherFormat = new Set();
+    for (const a of dayRows) {
+      if (a.date.getTime() === targetDate.getTime())
+        attByEmp.set(String(a.employee), a);
+      else otherFormat.add(String(a.employee));
+    }
     const leaveByEmp = new Map();
     for (const l of leaveRows)
       if (!leaveByEmp.has(String(l.employee)))
@@ -156,6 +171,7 @@ async function processDate(targetDate, istMinutesNow, onlyCompany) {
       // For today: skip if we haven't reached 1 hour past shift end yet
       if (isToday && istMinutesNow < cutoffMins) continue;
 
+      if (otherFormat.has(String(emp._id))) continue;
       const existing = attByEmp.get(String(emp._id)) || null;
 
       // ── Case 1: No check-in at all → check leave, then mark Absent ────────
