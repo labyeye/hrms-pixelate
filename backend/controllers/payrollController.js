@@ -322,7 +322,7 @@ const processPayroll = asyncHandler(async (req, res) => {
         continue;
       }
       if (a.status === "absent") {
-        absentCount++;
+        if (!a.approvalPending) absentCount++; // pending approval is not an absence yet
         continue;
       }
 
@@ -936,7 +936,7 @@ async function buildPayrollPreviews(companyId, m, y, employeeIds) {
         continue;
       }
       if (a.status === "absent") {
-        absentCount++;
+        if (!a.approvalPending) absentCount++; // pending approval is not an absence yet
         continue;
       }
       if (a.status === "half_day") {

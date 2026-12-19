@@ -359,7 +359,14 @@ const getDailySummary = asyncHandler(async (req, res) => {
               timezone: "+05:30",
             },
           },
-          s: "$status",
+          // out-of-office punches wait for HR approval: not absent until resolved
+          s: {
+            $cond: [
+              { $and: [{ $eq: ["$status", "absent"] }, { $eq: ["$approvalPending", true] }] },
+              "pending_approval",
+              "$status",
+            ],
+          },
         },
         n: { $sum: 1 },
       },

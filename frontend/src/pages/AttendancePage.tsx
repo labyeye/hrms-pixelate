@@ -130,16 +130,19 @@ const VERIFY_MODE_CONFIG: Record<
   },
 };
 
-// Late beyond the monthly allowance waits for HR/Admin ("Pending approval"); it is
-// neither a confirmed Late nor Present until resolved.
+// Late beyond the monthly allowance, or punched in from outside the office (stored as absent):
+// both wait for HR/Admin and are neither Late, Present nor Absent until resolved.
 const isPendingApproval = (r: any) =>
-  r?.status === "late" && !!r?.approvalPending;
+  (r?.status === "late" || r?.status === "absent") && !!r?.approvalPending;
+const pendingLabel = (r: any) => {
+  const m = r?.status === "absent" ? r.checkInLocation?.distanceMeters : null;
+  if (m == null) return "Pending approval";
+  return `Pending approval · ${m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`}`;
+};
 const matchesStatusFilter = (r: any, f: string) =>
   f === "pending_approval"
     ? isPendingApproval(r)
-    : f === "late"
-      ? r.status === "late" && !r.approvalPending
-      : r.status === f;
+    : r.status === f && !isPendingApproval(r);
 
 const STATUS_COLORS: Record<string, string> = {
   present: "bg-[#00C48C]/10 text-[#00C48C] border-[#00C48C] px-2 py-0.5",
@@ -582,10 +585,12 @@ export default function AttendancePage() {
     total: records.filter((r) => !["holiday", "weekend"].includes(r.status))
       .length,
     present: records.filter((r) => r.status === "present").length,
-    absent: records.filter((r) => r.status === "absent").length,
+    absent: records.filter((r) => matchesStatusFilter(r, "absent")).length,
     halfDay: records.filter((r) => r.status === "half_day").length,
     late: records.filter((r) => matchesStatusFilter(r, "late")).length,
     pendingApproval: records.filter(isPendingApproval).length,
+    latePending: records.filter((r) => r.status === "late" && isPendingApproval(r))
+      .length,
     earlyLeaving: records.filter((r) => {
       const rec = r as any;
       return rec.earlyLeaving || (r.status === "present" && rec.earlyCheckout);
@@ -619,7 +624,7 @@ export default function AttendancePage() {
     ? Math.round(
         ((summary.present +
           summary.late +
-          summary.pendingApproval +
+          summary.latePending +
           summary.halfDay * 0.5) /
           summary.total) *
           100,
@@ -677,7 +682,8 @@ export default function AttendancePage() {
     const presentCount =
       (dc.present || 0) + (dc.late || 0) + (dc.half_day || 0);
     const absentCount = dc.absent || 0;
-    return { day, date, iso, dayRecords, presentCount, absentCount };
+    const pendingCount = dc.pending_approval || 0;
+    return { day, date, iso, dayRecords, presentCount, absentCount, pendingCount };
   }).filter(Boolean) as {
     day: number;
     date: Date;
@@ -685,6 +691,7 @@ export default function AttendancePage() {
     dayRecords: AttendanceRecord[];
     presentCount: number;
     absentCount: number;
+    pendingCount: number;
   }[];
 
   const todayIso = new Date().toISOString().split("T")[0];
@@ -1415,7 +1422,7 @@ export default function AttendancePage() {
 
         {/* Day cells */}
         <div className="flex flex-1 overflow-hidden">
-          {stripDays.map(({ day, date, iso, presentCount, absentCount }) => {
+          {stripDays.map(({ day, date, iso, presentCount, absentCount, pendingCount }) => {
             const isToday = iso === todayIso;
             const isSelected = iso === selectedDate;
             const isWeekend = date.getDay() === 0 || date.getDay() === 6;
@@ -1459,7 +1466,7 @@ export default function AttendancePage() {
                 </span>
 
                 {/* Present / absent counts */}
-                {presentCount > 0 || absentCount > 0 ? (
+                {presentCount > 0 || absentCount > 0 || pendingCount > 0 ? (
                   <div className="flex flex-col items-center gap-0.5">
                     {presentCount > 0 && (
                       <span
@@ -1479,6 +1486,16 @@ export default function AttendancePage() {
                         )}
                       >
                         {absentCount}A
+                      </span>
+                    )}
+                    {pendingCount > 0 && (
+                      <span
+                        className={cn(
+                          "text-[11px] font-bold leading-none",
+                          isSelected ? "text-[#fdba74]" : "text-[#FA731C]",
+                        )}
+                      >
+                        {pendingCount} Pending
                       </span>
                     )}
                   </div>
@@ -1819,8 +1836,7 @@ export default function AttendancePage() {
                           }
                           className={cn(
                             "border-2 text-[10px] capitalize flex items-center gap-1 w-fit",
-                            (rec as any).approvalPending &&
-                              rec.status === "late"
+                            isPendingApproval(rec)
                               ? STATUS_COLORS.pending_approval
                               : STATUS_COLORS[rec.status],
                           )}
@@ -1832,9 +1848,8 @@ export default function AttendancePage() {
                               ).toLocaleDateString("en-IN", {
                                 weekday: "long",
                               })
-                            : (rec as any).approvalPending &&
-                                rec.status === "late"
-                              ? "Pending approval"
+                            : isPendingApproval(rec)
+                              ? pendingLabel(rec)
                               : rec.status.replace("_", " ")}
                         </span>
                         {(rec as any).earlyLeaving && (
