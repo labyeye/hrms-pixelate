@@ -703,7 +703,7 @@ export default function EmployeesScreen() {
       customShiftEnd: (emp as any).customShift?.endTime || '18:00',
       customShiftBreak: String((emp as any).customShift?.breakMinutes ?? 30),
       customShiftOtAfter: String((emp as any).customShift?.otAfterHours ?? 9),
-      enableOvertime: !!(emp as any).enableOvertime,
+      enableOvertime: !!(emp as any).otEnabled,
       otRate: String((emp as any).otRate ?? ''),
       biometricUserId: (emp as any).biometricUserId || '',
       shift: (emp as any).shift || '',
@@ -741,7 +741,7 @@ export default function EmployeesScreen() {
       state: (emp as any).state || '',
       pincode: (emp as any).pincode || '',
       accountHolderName: (emp as any).accountHolderName || '',
-      bankAccountNumber: (emp as any).bankAccountNumber || '',
+      bankAccountNumber: (emp as any).bankAccount || '',
       ifscCode: (emp as any).ifscCode || '',
       bankName: (emp as any).bankName || '',
       bankOther: false,
@@ -909,7 +909,13 @@ export default function EmployeesScreen() {
         geofenceRadiusMeters: Number(form.geofenceRadiusMeters) || 200,
         salary: form.monthlySalary ? parseFloat(form.monthlySalary) : undefined,
       };
-      if (!editingEmp && !body.defaultPassword) delete body.defaultPassword;
+      // The form's field names differ from what the server stores.
+      body.bankAccount = form.bankAccountNumber.trim() || undefined;
+      body.otEnabled = form.enableOvertime;
+      if (!editingEmp && form.defaultPassword) body.password = form.defaultPassword;
+      delete body.bankAccountNumber;
+      delete body.enableOvertime;
+      delete body.defaultPassword;
       let savedId: string;
       if (editingEmp) {
         await employeeAPI.update(editingEmp._id, body);
@@ -2525,7 +2531,7 @@ export default function EmployeesScreen() {
                         [
                           CreditCard,
                           'Account No.',
-                          (detailEmp as any).bankAccountNumber,
+                          (detailEmp as any).bankAccount,
                         ],
                         [
                           UserCheck,

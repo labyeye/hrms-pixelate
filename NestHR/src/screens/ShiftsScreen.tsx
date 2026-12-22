@@ -82,7 +82,7 @@ export default function ShiftsScreen() {
       endTime: s.endTime || '18:00',
       breakMinutes: String(s.breakMinutes ?? 30),
       workingHours: String(s.workingHours ?? 8),
-      otAfter: String(s.otAfter ?? 9),
+      otAfter: String(s.otAfterHours ?? 9),
     });
     setModal(true);
   };
@@ -98,7 +98,7 @@ export default function ShiftsScreen() {
         ...form,
         breakMinutes: Number(form.breakMinutes),
         workingHours: Number(form.workingHours),
-        otAfter: Number(form.otAfter),
+        otAfterHours: Number(form.otAfter),
       };
       if (editing) await shiftAPI.update(editing._id, body);
       else await shiftAPI.create(body);
@@ -225,7 +225,7 @@ export default function ShiftsScreen() {
                   </View>
                   <View style={s.pill}>
                     <Text style={s.pillText}>
-                      OT after {item.otAfter ?? 9}h
+                      OT after {item.otAfterHours ?? 9}h
                     </Text>
                   </View>
                 </View>

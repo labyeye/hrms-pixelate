@@ -89,7 +89,7 @@ export default function SalaryHeadsScreen() {
       name: h.name || '',
       type: h.type || 'Earning',
       calcMethod: h.calcMethod || 'fixed',
-      amount: String(h.amount ?? ''),
+      amount: String(h.value ?? ''),
       taxable: !!h.taxable,
     });
     setModal(true);
@@ -102,7 +102,7 @@ export default function SalaryHeadsScreen() {
     }
     setSaving(true);
     try {
-      const body = { ...form, amount: Number(form.amount) || 0 };
+      const body = { ...form, value: Number(form.amount) || 0 };
       if (editing) await salaryHeadAPI.update(editing._id, body);
       else await salaryHeadAPI.create(body);
       setModal(false);
@@ -227,8 +227,8 @@ export default function SalaryHeadsScreen() {
                       item.calcMethod}{' '}
                     ·{' '}
                     {item.calcMethod === 'fixed'
-                      ? `₹${item.amount || 0}`
-                      : `${item.amount || 0}%`}
+                      ? `₹${item.value || 0}`
+                      : `${item.value || 0}%`}
                   </Text>
                 </View>
                 <View style={{ gap: 6 }}>

@@ -32,8 +32,10 @@ android {
         applicationId "com.nesthr"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 26
-        versionName "2.2"
+        versionCode 28
+        def pkgJson = file("../../package.json").text
+        def pkgMatch = (pkgJson =~ /"version"\s*:\s*"([^"]+)"/)
+        versionName pkgMatch.find() ? pkgMatch.group(1) : "3.0.1"
         manifestPlaceholders = [googleMapsKey: mapsKey]
     }
     signingConfigs {

@@ -106,9 +106,15 @@ const getSalaryHeads = asyncHandler(async (req, res) => {
   res.json({ success: true, data: heads });
 });
 
+// Older mobile builds send `amount`; the stored field is `value`.
+const withAliases = (b = {}) =>
+  b.amount !== undefined && b.value === undefined
+    ? { ...b, value: b.amount }
+    : b;
+
 const createSalaryHead = asyncHandler(async (req, res) => {
   const head = await SalaryHead.create({
-    ...bodyFor(SalaryHead, req.body),
+    ...bodyFor(SalaryHead, withAliases(req.body)),
     company: req.user.company,
   });
   res.status(201).json({ success: true, data: head });
@@ -117,7 +123,7 @@ const createSalaryHead = asyncHandler(async (req, res) => {
 const updateSalaryHead = asyncHandler(async (req, res) => {
   const head = await SalaryHead.findOneAndUpdate(
     { _id: req.params.id, company: req.user.company },
-    bodyFor(SalaryHead, req.body),
+    bodyFor(SalaryHead, withAliases(req.body)),
     { new: true },
   );
   if (!head)

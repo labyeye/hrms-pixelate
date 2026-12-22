@@ -2,6 +2,12 @@ const asyncHandler = require("express-async-handler");
 const Shift = require("../models/Shift");
 const bodyFor = require("../utils/bodyFor");
 
+// Older mobile builds send `otAfter`; the stored field is `otAfterHours`.
+const withAliases = (b = {}) =>
+  b.otAfter !== undefined && b.otAfterHours === undefined
+    ? { ...b, otAfterHours: b.otAfter }
+    : b;
+
 const getShifts = asyncHandler(async (req, res) => {
   const shifts = await Shift.find({ company: req.user.company }).sort({
     order: 1,
@@ -12,7 +18,7 @@ const getShifts = asyncHandler(async (req, res) => {
 
 const createShift = asyncHandler(async (req, res) => {
   const shift = await Shift.create({
-    ...bodyFor(Shift, req.body),
+    ...bodyFor(Shift, withAliases(req.body)),
     company: req.user.company,
   });
   res.status(201).json({ success: true, data: shift });
@@ -21,7 +27,7 @@ const createShift = asyncHandler(async (req, res) => {
 const updateShift = asyncHandler(async (req, res) => {
   const shift = await Shift.findOneAndUpdate(
     { _id: req.params.id, company: req.user.company },
-    bodyFor(Shift, req.body),
+    bodyFor(Shift, withAliases(req.body)),
     { new: true },
   );
   if (!shift)

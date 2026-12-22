@@ -168,10 +168,18 @@ const getMyEmployee = asyncHandler(async (req, res) => {
   res.json({ success: true, data: employee });
 });
 
-// Older mobile builds send `joiningDate`; the stored field is `joinDate`.
+// Older mobile builds send different names than the ones we store; map them across.
+const FIELD_ALIASES = {
+  joiningDate: "joinDate",
+  bankAccountNumber: "bankAccount",
+  enableOvertime: "otEnabled",
+  defaultPassword: "password",
+};
 const acceptJoiningDate = (req, res, next) => {
-  if (req.body && !req.body.joinDate && req.body.joiningDate) {
-    req.body.joinDate = req.body.joiningDate;
+  if (req.body) {
+    for (const [from, to] of Object.entries(FIELD_ALIASES)) {
+      if (req.body[from] !== undefined && !req.body[to]) req.body[to] = req.body[from];
+    }
   }
   next();
 };
@@ -393,7 +401,7 @@ const createEmployee = [
       previousCompany: previousCompany || undefined,
       // The form sends these on create too; they used to be dropped (only the edit path saved them).
       ...Object.fromEntries(
-        ["otEnabled", "otRate", "geofenceAttendanceEnabled", "geofenceMode", "geofenceLat", "geofenceLng", "geofenceRadiusMeters", "geofenceStrict", "workDaysPerWeek", "workScheduleType", "customWorkDays"]
+        ["otEnabled", "otRate", "geofenceAttendanceEnabled", "geofenceMode", "geofenceLat", "geofenceLng", "geofenceRadiusMeters", "geofenceStrict", "workDaysPerWeek", "workScheduleType", "customWorkDays", "biometricUserId"]
           .filter((k) => req.body[k] !== undefined && req.body[k] !== "")
           .map((k) => [k, req.body[k]]),
       ),
