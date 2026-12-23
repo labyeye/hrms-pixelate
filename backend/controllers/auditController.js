@@ -13,6 +13,11 @@ const getLogs = asyncHandler(async (req, res) => {
   const filter = { company: req.user.company };
   if (action) filter.action = { $regex: action, $options: "i" };
   if (entity) filter.entity = entity;
+  const q = String(req.query.q || "").trim().slice(0, 80);
+  if (q) {
+    const rx = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+    filter.$or = ["userName", "userEmail", "action", "entity", "ip", "details.name", "details.employeeName"].map((k) => ({ [k]: rx }));
+  }
   if (userId) filter.user = userId;
   if (startDate || endDate) {
     filter.createdAt = {};

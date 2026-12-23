@@ -62,6 +62,7 @@ const TasksPage = lazy(() => import("./pages/TasksPage"));
 const AnnouncementsPage = lazy(() => import("./pages/AnnouncementsPage"));
 const TrashPage = lazy(() => import("./pages/TrashPage"));
 const CreditsPage = lazy(() => import("./pages/CreditsPage"));
+const LiveMetricsPage = lazy(() => import("./pages/LiveMetricsPage"));
 import nesthrlogo from "../assets/nesthr.png";
 import PageTransition from "@/components/layout/PageTransition";
 import RefundNotice from "@/components/RefundNotice";
@@ -468,6 +469,14 @@ function AppRoutes() {
             element={
               <ProtectedRoute>
                 <CreditsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/live-metrics"
+            element={
+              <ProtectedRoute>
+                <LiveMetricsPage />
               </ProtectedRoute>
             }
           />

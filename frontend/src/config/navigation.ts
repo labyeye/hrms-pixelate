@@ -31,6 +31,7 @@ import {
   Megaphone,
   Trash2,
   Navigation,
+  Activity,
 } from "lucide-react";
 
 export interface NavItem {
@@ -54,6 +55,12 @@ const allGroups: NavGroup[] = [
         href: "/",
         icon: LayoutDashboard,
         roles: ["super_admin", "hr_manager", "hr_executive", "department_head"],
+      },
+      {
+        title: "Live Metrics",
+        href: "/live-metrics",
+        icon: Activity,
+        roles: ["super_admin", "hr_manager"],
       },
       {
         title: "My Dashboard",

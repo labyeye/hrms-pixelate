@@ -18,6 +18,7 @@ const {
 } = require("../services/whatsappService");
 
 const DeviceActivityLog = require("../models/DeviceActivityLog");
+const realtime = require("../utils/realtime");
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -31,6 +32,8 @@ function logDevice(req, entry) {
     requestData: clip(entry.requestData),
     responseData: clip(entry.responseData),
   }).catch(() => {});
+  if (entry.company)
+    realtime.changed(entry.company, "devices", ...(entry.records ? ["attendance", "activity"] : []));
 }
 // A healthy device polls /getrequest every ~10-30s; only record an idle poll once per 15 min per device.
 const lastIdlePoll = new Map();
@@ -213,13 +216,13 @@ async function processLog(
     console.log(
       `[ADMS] No employee found for biometricUserId=${userId} company=${companyId}`,
     );
-    return;
+    return false; // counted as a failed punch
   }
 
   const punchTime = new Date(datetime.replace(" ", "T") + "+05:30");
   if (isNaN(punchTime.getTime())) {
     console.log(`[ADMS] Invalid datetime for userId=${userId}: "${datetime}"`);
-    return;
+    return false;
   }
 
   const datePart = datetime.split(" ")[0];
@@ -481,16 +484,27 @@ router.post(
         if (loc?.name) devLocationName = loc.name;
       }
 
-      await Promise.allSettled(
+      const results = await Promise.allSettled(
         logs.map((log) => processLog(log, companyId, devLocationName)),
       );
+      const crashed = results.filter((r) => r.status === "rejected");
+      const failed = crashed.length + results.filter((r) => r.value === false).length;
+      if (crashed.length) console.error("[ADMS] punches not saved:", crashed[0].reason?.message);
+      if (device)
+        await BiometricDevice.updateOne(
+          { _id: device._id },
+          crashed.length
+            ? { $set: { syncError: { at: new Date(), message: `${crashed.length} of ${logs.length} punches could not be saved` } } }
+            : { $set: { lastPunchAt: new Date() }, $unset: { syncError: 1 } },
+        );
       logDevice(req, {
         company: companyId,
         device: device?._id,
         event: device ? "attlog_push" : "unknown_device",
-        status: device ? "ok" : "warn",
+        status: !device ? "warn" : crashed.length ? "error" : failed ? "warn" : "ok",
+        failed,
         summary: device
-          ? `Device pushed ${logs.length} punch record(s) (stamp ${stamp}); attendance updated`
+          ? `Device pushed ${logs.length} punch record(s) (stamp ${stamp}); ${failed ? `${failed} could not be matched or saved` : "attendance updated"}`
           : `Punches received from unregistered serial number ${SN}`,
         records: logs.length,
         requestData: body,
@@ -506,6 +520,11 @@ router.post(
       res.send(`OK: ${stamp}`);
     } catch (err) {
       console.error("[ADMS] cdata POST error:", err.message);
+      if (typeof SN === "string")
+        BiometricDevice.updateOne(
+          { serialNumber: SN },
+          { $set: { syncError: { at: new Date(), message: "The server could not process the last attendance push" } } },
+        ).catch(() => {});
       logDevice(req, {
         event: "error",
         status: "error",

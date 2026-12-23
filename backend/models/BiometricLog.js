@@ -31,4 +31,9 @@ const biometricLogSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+// Keeps open Live Metrics pages current; every tablet / NFC punch passes through here.
+biometricLogSchema.post("save", (doc) =>
+  require("../utils/realtime").changed(doc.company, "attendance", "devices", "activity"),
+);
+
 module.exports = mongoose.model("BiometricLog", biometricLogSchema);

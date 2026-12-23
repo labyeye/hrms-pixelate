@@ -1112,6 +1112,18 @@ export const exitAPI = {
   delete: (id: string) => request(`/exit/${id}`, { method: "DELETE" }),
 };
 
+// Live Metrics page. "audit" is the existing audit log, read through the same live hook.
+export const monitorAPI = {
+  get: (name: string, params?: Record<string, string>) => {
+    const q = params && Object.keys(params).length ? "?" + new URLSearchParams(params) : "";
+    return request(`${name === "audit" ? "/audit" : `/monitor/${name}`}${q}`);
+  },
+  alertAction: (scope: string, id: string, action: "acknowledge" | "resolve") =>
+    request(`/monitor/alerts/${id}/${action}`, { method: "POST", body: JSON.stringify({ scope }) }),
+  saveThresholds: (scope: string, thresholds: Record<string, number>) =>
+    request("/monitor/alerts/thresholds", { method: "PUT", body: JSON.stringify({ scope, thresholds }) }),
+};
+
 export const auditAPI = {
   getLogs: (params?: Record<string, string>) => {
     const q = params ? "?" + new URLSearchParams(params).toString() : "";

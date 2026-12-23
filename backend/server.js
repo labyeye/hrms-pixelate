@@ -115,8 +115,10 @@ const tele = require("./utils/telemetry")(
   require("./utils/headcount").attendanceActivity,
 );
 app.use(tele.middleware);
+app.use(require("./middleware/monitor")); // Live Metrics: endpoint timings, change signals, missing audit rows
 app.use("/api/telemetry", tele.ingest);
 app.use("/api/crm/metrics", tele.metrics);
+app.use("/api/crm/insights", tele.guard, require("./utils/usageInsights").router); // behaviour, retention, marketing
 app.use(
   "/api/crm/accounts",
   require("./utils/crmAccounts")(
@@ -212,6 +214,7 @@ app.use("/api/push", require("./routes/pushRoutes"));
 app.use("/api/notifications", require("./routes/notificationRoutes"));
 app.use("/api/exit", require("./routes/exitRoutes"));
 app.use("/api/audit", require("./routes/auditRoutes"));
+app.use("/api/monitor", require("./routes/monitorRoutes"));
 app.use("/api/admin", require("./routes/adminRoutes"));
 app.use("/api/crm", require("./routes/crmRoutes"));
 app.use("/api/support", require("./routes/supportRoutes"));
@@ -232,4 +235,9 @@ app.get("/api/health", (req, res) =>
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5001;
-app.listen(PORT, () => console.log(`HRMS server running on port ${PORT}`));
+const server = app.listen(PORT, () =>
+  console.log(`HRMS server running on port ${PORT}`),
+);
+require("./utils/realtime").attach(server, allowedOrigins);
+if (!process.env.NODE_APP_INSTANCE || process.env.NODE_APP_INSTANCE === "0")
+  require("./services/monitorService").start();

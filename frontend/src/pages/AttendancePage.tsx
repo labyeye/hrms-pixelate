@@ -235,7 +235,9 @@ export default function AttendancePage() {
     }
   };
   const [defaultStatus, setDefaultStatus] = useState<string | null>(readDefault);
-  const [activeFilter, setActiveFilter] = useState<string | null>(defaultStatus);
+  // /attendance?status=late (links from Live Metrics) wins over the saved view, for this visit only.
+  const [linkStatus] = useState(() => new URLSearchParams(window.location.search).get("status"));
+  const [activeFilter, setActiveFilter] = useState<string | null>(linkStatus || defaultStatus);
   const saveDefault = (v: string | null) => {
     try {
       if (v) localStorage.setItem(defaultKey, v);
@@ -255,8 +257,8 @@ export default function AttendancePage() {
       .then((r: any) => {
         const v = r?.data;
         if (!v || typeof v !== "object") return;
-        if (typeof v.status === "string") setActiveFilter(v.status || null);
-        if (typeof v.dept === "string") setDeptFilter(v.dept);
+        if (typeof v.status === "string" && !linkStatus) setActiveFilter(v.status || null);
+        if (typeof v.dept === "string" && !linkStatus) setDeptFilter(v.dept);
         if (["name", "checkIn", "checkOut", "workHours", "status"].includes(v.sortKey))
           setSortKey(v.sortKey);
         if (v.sortDir === "asc" || v.sortDir === "desc") setSortDir(v.sortDir);
