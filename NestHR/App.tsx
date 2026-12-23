@@ -7,9 +7,6 @@ import RootNavigator from './src/navigation/RootNavigator';
 import AnimatedSplashScreen from './src/screens/AnimatedSplashScreen';
 import UpdatePrompt from './src/components/common/UpdatePrompt';
 import { FONT } from './src/theme';
-
-// App-wide default so any Text/TextInput that doesn't set an explicit
-// style still renders in DM Sans instead of the OS default font.
 (Text as any).defaultProps = (Text as any).defaultProps || {};
 (Text as any).defaultProps.style = [
   { fontFamily: FONT.regular },
@@ -35,7 +32,7 @@ export default function App() {
   if (!splashDone) {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <StatusBar barStyle="light-content" backgroundColor="#024BAB" />
+        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
         <AnimatedSplashScreen onDone={() => setSplashDone(true)} />
       </GestureHandlerRootView>
     );

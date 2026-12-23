@@ -8,7 +8,8 @@
     <!-- Splash screen theme shown before React Native loads -->
     <style name="SplashTheme" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+        <!-- No native icon: AnimatedSplashScreen fades the logo in, so showing it here too would make it blink. -->
+        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
         <item name="windowSplashScreenAnimationDuration">300</item>
         <item name="postSplashScreenTheme">@style/AppTheme</item>
     </style>
