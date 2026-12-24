@@ -601,6 +601,13 @@ const updateEmployee = [
           "headOfDepartment is required when role is department_head",
         );
       }
+      const before = await User.findById(employee.user).select("role").lean();
+      if (before && before.role !== req.body.role)
+        await logAudit(req, "role.changed", "Employee", employee._id, {
+          name: `${employee.firstName} ${employee.lastName}`,
+          from: before.role,
+          to: req.body.role,
+        });
       await User.findByIdAndUpdate(employee.user, {
         role: req.body.role,
         department:

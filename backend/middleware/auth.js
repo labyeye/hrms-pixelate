@@ -108,6 +108,7 @@ const requirePlanFeature = (featureKey) =>
   asyncHandler(async (req, res, next) => {
     const features = await getCompanyFeatures(req.user.company);
     if (!features[featureKey]) {
+      req.planBlocked = true; // a plan limit, not a permission problem (see middleware/monitor.js)
       res.status(403);
       throw new Error(
         `Your plan does not include ${featureKey}. Ask your admin to upgrade.`,

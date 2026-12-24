@@ -41,6 +41,8 @@ const biometricDeviceSchema = new mongoose.Schema(
     nfcCards: [nfcCardSchema],
     isActive: { type: Boolean, default: true },
     lastSeenAt: { type: Date },
+    lastPunchAt: { type: Date }, // last attendance push that was processed
+    syncError: { at: { type: Date }, message: { type: String } }, // last push failed; cleared by the next good one
     attlogStamp: { type: Number, default: 0 },
   },
   { timestamps: true },

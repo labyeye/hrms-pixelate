@@ -32,6 +32,7 @@ const deviceActivityLogSchema = new mongoose.Schema(
     status: { type: String, enum: ["ok", "warn", "error"], default: "ok" },
     summary: { type: String },
     records: { type: Number }, // punches received / processed
+    failed: { type: Number }, // of those, punches that could not become attendance
     requestData: { type: String }, // raw payload from device (truncated)
     responseData: { type: String }, // what the server replied (truncated)
     deviceReturnCode: { type: String }, // device's own Return= code for commands

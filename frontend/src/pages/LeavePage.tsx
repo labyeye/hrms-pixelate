@@ -202,7 +202,7 @@ export default function LeavePage() {
     { leaveType: string; daysUsed: number; daysAllowed: number }[]
   >([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useState(() => new URLSearchParams(window.location.search).get("status") || ""); // links from Live Metrics
   // employeeId(_id) -> leave allowance usage for the current month
   const [usageMap, setUsageMap] = useState<
     Record<string, { used: number; allowed: number; detail: string }>

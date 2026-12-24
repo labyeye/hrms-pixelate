@@ -3,6 +3,7 @@ const FormData = require("form-data");
 const Setting = require("../models/Setting");
 const { getCompanyFeatures } = require("../utils/planFeatures");
 const credits = require("./creditsService");
+const { whatsappResult } = require("./monitorService");
 
 // ─── Internal: upload a buffer to Meta Media API → returns media_id ──────────
 
@@ -119,8 +120,10 @@ async function sendTemplate(
     sent = await postToMeta(phoneNumberId, accessToken, body);
   } catch (err) {
     if (hold) await credits.refund(hold);
+    whatsappResult(companyId, err);
     throw err;
   }
+  whatsappResult(companyId);
   if (hold) await credits.commit(hold, sent?.messages?.[0]?.id);
 }
 

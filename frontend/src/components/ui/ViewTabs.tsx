@@ -18,6 +18,8 @@ export function useViewTab(
   const { user } = useAuth();
   const isManager = user?.role === "super_admin" || user?.role === "hr_manager";
   const [mode, setMode] = useState<ViewMode>(() => {
+    // A link to a filtered list (?status=late) must land on the list, not on the charts.
+    if (new URLSearchParams(window.location.search).has("status")) return "details";
     try {
       const saved = localStorage.getItem(storageKey(page));
       if (saved === "graphs" || saved === "details") return saved;

@@ -6,7 +6,10 @@ import {
   trackNavState,
 } from '../utils/usageTracker';
 import { View, ActivityIndicator } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../contexts/AuthContext';
 import AuthNavigator from './AuthNavigator';
@@ -20,6 +23,7 @@ import { C } from '../theme';
 initUsageTracker(TRACK_BASE);
 
 const Stack = createNativeStackNavigator();
+const navRef = createNavigationContainerRef();
 
 export default function RootNavigator() {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -42,7 +46,11 @@ export default function RootNavigator() {
 
   return (
     <>
-      <NavigationContainer onStateChange={trackNavState}>
+      <NavigationContainer
+        ref={navRef}
+        onReady={() => trackNavState(navRef.getRootState())}
+        onStateChange={trackNavState}
+      >
         {isAuthenticated ? (
           <Stack.Navigator screenOptions={{ headerShown: false }}>
             <Stack.Screen name="MainTabs" component={MainNavigator} />

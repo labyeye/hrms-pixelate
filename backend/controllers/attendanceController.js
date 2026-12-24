@@ -1031,6 +1031,7 @@ const hikvisionPunch = asyncHandler(async (req, res) => {
     .select("_id");
   if (!company) return res.status(401).json({ success: false });
   const companyId = company._id;
+  req.monitorCompany = companyId; // device request, no signed-in user: lets Live Metrics refresh the right company
 
   let ev = req.body?.event_log ?? req.body;
   if (typeof ev === "string") {

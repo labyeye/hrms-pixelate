@@ -1,3 +1,5 @@
+const realtime = require("../utils/realtime");
+const AuditLog = require("../models/AuditLog");
 const asyncHandler = require("express-async-handler");
 const crypto = require("crypto");
 const speakeasy = require("speakeasy");
@@ -207,6 +209,19 @@ const login = [
       : (await bcrypt.compare(String(password), DUMMY_HASH), false);
     if (!passwordOk) {
       if (user) {
+        const locking = (user.loginFailedAttempts || 0) + 1 >= MAX_LOGIN_FAILS;
+        // Failed sign-in trail for the Security tab. Unknown emails belong to no company and are not stored.
+        for (const action of ["auth.login_failed", ...(locking ? ["auth.locked"] : [])])
+          AuditLog.create({
+            company: user.company?._id,
+            user: user._id,
+            userEmail: user.email,
+            userName: user.name,
+            action,
+            entity: "Session",
+            ip: req.ip || "",
+          }).catch(() => {});
+        if (user.company) realtime.changed(user.company._id, "security");
         user.loginFailedAttempts = (user.loginFailedAttempts || 0) + 1;
         if (user.loginFailedAttempts >= MAX_LOGIN_FAILS) {
           user.loginLockUntil = new Date(Date.now() + LOGIN_LOCK_MS);
