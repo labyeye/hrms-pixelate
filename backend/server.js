@@ -119,7 +119,11 @@ app.use(require("./middleware/monitor")); // Live Metrics: endpoint timings, cha
 app.use("/api/telemetry", tele.ingest);
 app.use("/api/crm/metrics", tele.metrics);
 app.use("/api/crm/adoption", require("./utils/adoption").router);
-app.use("/api/crm/insights", tele.guard, require("./utils/usageInsights").router); // behaviour, retention, marketing
+app.use(
+  "/api/crm/insights",
+  tele.guard,
+  require("./utils/usageInsights").router,
+); // behaviour, retention, marketing
 app.use(
   "/api/crm/accounts",
   require("./utils/crmAccounts")(
