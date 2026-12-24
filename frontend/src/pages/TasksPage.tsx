@@ -158,6 +158,8 @@ export default function TasksPage() {
     dueDate: "",
     estimatedHours: "",
     tags: "",
+    requireProof: false,
+    siteName: "",
   };
   const [form, setForm] = useState(EMPTY_FORM);
   const [checklist, setChecklist] = useState<{ _id?: string; text: string }[]>([]);
@@ -229,6 +231,8 @@ export default function TasksPage() {
       dueDate: task.dueDate ? task.dueDate.slice(0, 10) : "",
       estimatedHours: task.estimatedHours != null ? String(task.estimatedHours) : "",
       tags: (task.tags || []).join(", "),
+      requireProof: !!(task as any).requireProof,
+      siteName: (task as any).siteName || "",
     });
     setChecklist((task.checklist || []).map((i) => ({ _id: i._id, text: i.text })));
     setPendingFiles([]);
@@ -293,6 +297,7 @@ export default function TasksPage() {
         title: err.message || "Failed to update status",
         variant: "destructive",
       });
+      setSelected((s) => (s?._id === task._id ? { ...s, status: task.status } : s));
       fetchTasks();
     }
   };
@@ -997,6 +1002,22 @@ export default function TasksPage() {
                 />
               </div>
             </div>
+            <label className="flex items-center gap-2 text-sm font-bold">
+              <input
+                type="checkbox"
+                checked={form.requireProof}
+                onChange={(e) => setForm({ ...form, requireProof: e.target.checked })}
+              />
+              Field proof required (photo + location)
+            </label>
+            {form.requireProof && (
+              <input
+                value={form.siteName}
+                onChange={(e) => setForm({ ...form, siteName: e.target.value })}
+                placeholder="Client / site name"
+                className="w-full border-2 border-black px-3 py-2 text-sm outline-none"
+              />
+            )}
             <div className="space-y-1.5">
               <label className="text-xs font-bold uppercase tracking-wider text-black">
                 Checklist (sub-steps)
@@ -1220,13 +1241,14 @@ export default function TasksPage() {
                 </div>
 
                 <TaskFilesPanel
+                  task={selected as any}
                   taskId={selected._id}
                   attachments={selected.attachments || []}
                   isManager={canAssign}
                   isAssignee={selected.assignedTo?._id === ((user as any)?._id || (user as any)?.id)}
                   meId={(user as any)?._id || (user as any)?.id}
                   onUpdated={(t) => {
-                    setSelected({ ...selected, attachments: t.attachments });
+                    setSelected(t);
                     fetchTasks();
                   }}
                 />

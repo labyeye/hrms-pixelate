@@ -1,3 +1,4 @@
+import IssueLetterModal from "@/components/IssueLetterModal";
 import { useState, useEffect } from "react";
 import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -1004,6 +1005,7 @@ function OfferLettersSection({ onBack }: { onBack: () => void }) {
   const [editing, setEditing] = useState<any>(null);
   const [form, setForm] = useState({ name: "", forRole: "All", body: "" });
   const [preview, setPreview] = useState<any>(null);
+  const [issuing, setIssuing] = useState<any>(null);
 
   const load = () => {
     setLoading(true);
@@ -1051,7 +1053,7 @@ function OfferLettersSection({ onBack }: { onBack: () => void }) {
   return (
     <div>
       <SubHeader
-        title="Offer Letter Templates"
+        title="Letter Templates"
         icon={FileText}
         onBack={onBack}
         onAdd={openAdd}
@@ -1070,6 +1072,12 @@ function OfferLettersSection({ onBack }: { onBack: () => void }) {
             l.forRole || "All",
             l.uses || 0,
             <div className="flex gap-1">
+              <button
+                onClick={() => setIssuing(l)}
+                className="px-2 py-1 border-2 border-black text-xs font-bold"
+              >
+                Issue
+              </button>
               <button
                 onClick={() => setPreview(l)}
                 className="p-1.5 border-2 border-transparent hover:border-black hover:bg-gray-50"
@@ -1140,8 +1148,11 @@ function OfferLettersSection({ onBack }: { onBack: () => void }) {
                   Use &#123;&#123;name&#125;&#125;,
                   &#123;&#123;designation&#125;&#125;,
                   &#123;&#123;joiningDate&#125;&#125;,
-                  &#123;&#123;ctc&#125;&#125;, &#123;&#123;company&#125;&#125;
-                  as placeholders.
+                  &#123;&#123;ctc&#125;&#125;, &#123;&#123;company&#125;&#125;,
+                  &#123;&#123;empId&#125;&#125;,
+                  &#123;&#123;department&#125;&#125;,
+                  &#123;&#123;exitDate&#125;&#125;,
+                  &#123;&#123;date&#125;&#125; as placeholders.
                 </p>
                 <textarea
                   rows={12}
@@ -1168,6 +1179,15 @@ function OfferLettersSection({ onBack }: { onBack: () => void }) {
             </form>
           </div>
         </div>
+      )}
+      {issuing && (
+        <IssueLetterModal
+          template={issuing}
+          onClose={() => {
+            setIssuing(null);
+            load();
+          }}
+        />
       )}
       {}
       {preview && (

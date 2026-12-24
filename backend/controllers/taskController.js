@@ -48,6 +48,26 @@ const cleanChecklist = (v) =>
     .map((i) => ({ ...(i._id ? { _id: i._id } : {}), text: String(i.text).trim().slice(0, 200), done: !!i.done }));
 const numOrUndef = (v) => (v === undefined || v === "" || isNaN(Number(v)) ? undefined : Math.max(0, Number(v)));
 
+const bool = (v) => v === true || v === "true"; // multipart sends strings
+
+const readLocation = ({ lat, lng, accuracy }) => {
+  const la = Number(lat);
+  const ln = Number(lng);
+  if (lat === undefined || lng === undefined || lat === "" || lng === "") return undefined;
+  if (!(Math.abs(la) <= 90) || !(Math.abs(ln) <= 180)) return undefined;
+  return { lat: la, lng: ln, accuracy: numOrUndef(accuracy) };
+};
+
+const hasValidProof = (task) =>
+  task.attachments.some(
+    (a) =>
+      a.purpose === "work" &&
+      a.kind === "image" &&
+      a.location?.lat != null &&
+      String(a.uploadedBy) === String(task.assignedTo) &&
+      (!task.proofRedoAt || a.uploadedAt > task.proofRedoAt),
+  );
+
 exports.createTask = asyncHandler(async (req, res) => {
   try {
     await createTaskInner(req, res);
@@ -83,6 +103,8 @@ async function createTaskInner(req, res) {
     tags: cleanTags(req.body.tags),
     checklist: cleanChecklist(req.body.checklist),
     attachments,
+    requireProof: bool(req.body.requireProof),
+    siteName: String(req.body.siteName || "").trim().slice(0, 200),
     assignedTo,
     assignedBy: req.user._id,
     department: department || undefined,
@@ -126,6 +148,8 @@ exports.updateTask = asyncHandler(async (req, res) => {
       return old ? { _id: old._id, text: i.text, done: old.done, doneBy: old.doneBy, doneAt: old.doneAt } : { text: i.text };
     });
   }
+  if (req.body.requireProof !== undefined) task.requireProof = bool(req.body.requireProof);
+  if (req.body.siteName !== undefined) task.siteName = String(req.body.siteName || "").trim().slice(0, 200);
   if (assignedTo !== undefined) task.assignedTo = assignedTo;
   if (priority !== undefined) task.priority = priority;
   if (dueDate !== undefined) {
@@ -201,6 +225,15 @@ exports.updateTaskStatus = asyncHandler(async (req, res) => {
     throw new Error("Access denied");
   }
 
+  if (task.requireProof && String(task.assignedTo) === String(req.user._id)) {
+    if (status === "completed") {
+      if (!hasValidProof(task)) {
+        res.status(400);
+        throw new Error("Upload a photo proof with location before completing this task");
+      }
+      if (task.proofStatus !== "approved") task.proofStatus = "submitted";
+    }
+  }
   task.status = status;
   task.statusHistory.push({ status, changedBy: req.user._id });
   await task.save();
@@ -284,6 +317,17 @@ exports.addTaskFiles = asyncHandler(async (req, res) => {
       throw new Error("A task can hold at most 50 files");
     }
     const purpose = isManager && req.body.purpose !== "work" ? "reference" : "work";
+    const location = purpose === "work" ? readLocation(req.body) : undefined;
+    if (task.requireProof && String(task.assignedTo) === String(req.user._id)) {
+      if (!location) {
+        res.status(400);
+        throw new Error("Location is required for this proof. Turn on location and try again.");
+      }
+      if (req.files.some((f) => !f.mimetype.startsWith("image/"))) {
+        res.status(400);
+        throw new Error("Field proof must be a photo");
+      }
+    }
     let ok;
     try {
       ({ ok } = await files.vetTaskFiles(req.files, req.user._id, purpose));
@@ -291,7 +335,7 @@ exports.addTaskFiles = asyncHandler(async (req, res) => {
       res.status(400);
       throw e;
     }
-    task.attachments.push(...ok);
+    task.attachments.push(...ok.map((a) => ({ ...a, location })));
     await task.save();
     res.status(201).json({ success: true, data: await POP(Task.findById(task._id)) });
   } catch (e) {
@@ -310,6 +354,10 @@ exports.deleteTaskFile = asyncHandler(async (req, res) => {
   if (!isManager && String(att.uploadedBy) !== String(req.user._id)) {
     res.status(403);
     throw new Error("You can only remove files you uploaded");
+  }
+  if (!isManager && task.requireProof && task.status === "completed" && att.purpose === "work") {
+    res.status(400);
+    throw new Error("Proof of a completed task cannot be removed");
   }
   const stored = att.file;
   att.deleteOne();
@@ -361,6 +409,29 @@ exports.toggleChecklistItem = asyncHandler(async (req, res) => {
   item.done = req.body.done === undefined ? !item.done : !!req.body.done;
   item.doneBy = item.done ? req.user._id : undefined;
   item.doneAt = item.done ? new Date() : undefined;
+  await task.save();
+  res.json({ success: true, data: await POP(Task.findById(task._id)) });
+});
+
+// The assigner accepts the field proof or sends the task back.
+exports.reviewProof = asyncHandler(async (req, res) => {
+  const { action, remark } = req.body;
+  const { task } = await accessibleTask(req, res);
+  if (String(task.assignedTo) === String(req.user._id)) {
+    res.status(403);
+    throw new Error("You cannot review your own proof");
+  }
+  if (!["approve", "redo"].includes(action) || task.proofStatus !== "submitted") {
+    res.status(400);
+    throw new Error("There is no proof waiting for review");
+  }
+  task.proofStatus = action === "approve" ? "approved" : "redo";
+  task.proofRemark = String(remark || "").trim().slice(0, 500);
+  if (action === "redo") {
+    task.proofRedoAt = new Date();
+    task.status = "in_progress";
+    task.statusHistory.push({ status: "in_progress", changedBy: req.user._id });
+  }
   await task.save();
   res.json({ success: true, data: await POP(Task.findById(task._id)) });
 });

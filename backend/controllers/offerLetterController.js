@@ -1,6 +1,19 @@
 const asyncHandler = require("express-async-handler");
 const OfferLetter = require("../models/OfferLetter");
 const bodyFor = require("../utils/bodyFor");
+const fs = require("fs");
+const path = require("path");
+const Employee = require("../models/Employee");
+const Company = require("../models/Company");
+const Department = require("../models/Department");
+const ExitManagement = require("../models/ExitManagement");
+const EmployeeDocument = require("../models/EmployeeDocument");
+const { encryptFile } = require("../utils/docVault");
+const {
+  letterValues,
+  fillTemplate,
+  docTypeFor,
+} = require("../utils/letterTemplate");
 
 const DEFAULT_TEMPLATES = [
   {
@@ -64,7 +77,87 @@ const deleteOfferLetter = asyncHandler(async (req, res) => {
   res.json({ success: true, message: "Deleted" });
 });
 
+// Fill a template for an employee (or a candidate, via `values`). With `save`, the letter is
+// also stored in the employee's documents so they can open it.
+const issueLetter = asyncHandler(async (req, res) => {
+  const { employeeId, values, save } = req.body;
+  const company = req.user.company;
+  const template = await OfferLetter.findOne({ _id: req.params.id, company });
+  if (!template) {
+    res.status(404);
+    throw new Error("Template not found");
+  }
+
+  let employee = null;
+  let department = null;
+  let exit = null;
+  if (employeeId) {
+    employee = await Employee.findOne({ _id: employeeId, company });
+    if (!employee) {
+      res.status(404);
+      throw new Error("Employee not found");
+    }
+    if (employee.department)
+      department = (await Department.findOne({ _id: employee.department, company }))?.name;
+    exit = await ExitManagement.findOne({ employee: employee._id, company }).sort({
+      createdAt: -1,
+    });
+  }
+
+  const merged = letterValues({
+    employee,
+    company: await Company.findById(company),
+    department,
+    exit,
+  });
+  for (const [k, v] of Object.entries(values || {})) {
+    if (String(v ?? "").trim()) merged[k] = v;
+  }
+  const { content, missing } = fillTemplate(template.body, merged);
+
+  if (!save) return res.json({ success: true, data: { content, missing } });
+
+  if (!employee) {
+    res.status(400);
+    throw new Error("Select an employee to save the letter");
+  }
+  if (missing.length) {
+    res.status(400);
+    throw new Error(`Fill these first: ${missing.join(", ")}`);
+  }
+
+  const dir = path.resolve(__dirname, "../uploads/employee-docs");
+  fs.mkdirSync(dir, { recursive: true });
+  const abs = path.join(
+    dir,
+    `${Date.now()}_${Math.random().toString(36).slice(2)}.txt`,
+  );
+  fs.writeFileSync(abs, content, "utf8");
+  encryptFile(abs); // confidential: never stored in plaintext
+
+  const doc = await EmployeeDocument.create({
+    company,
+    employee: employee._id,
+    uploadedBy: req.user._id,
+    name: `${template.name} - ${merged.name}`.slice(0, 200),
+    docType: docTypeFor(template.name),
+    mimeType: "text/plain",
+    sizeBytes: Buffer.byteLength(content, "utf8"),
+    filePath: path.relative(path.resolve(__dirname, "../"), abs).replace(/\\/g, "/"),
+    generated: true,
+  });
+  await OfferLetter.updateOne({ _id: template._id }, { $inc: { uses: 1 } });
+  if (exit && /experience/i.test(template.name)) {
+    exit.experienceLetterIssued = true;
+    exit.experienceLetterDate = new Date();
+    await exit.save();
+  }
+
+  res.json({ success: true, data: { content, missing, documentId: doc._id } });
+});
+
 module.exports = {
+  issueLetter,
   getOfferLetters,
   createOfferLetter,
   updateOfferLetter,

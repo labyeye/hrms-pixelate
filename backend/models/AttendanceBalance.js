@@ -33,6 +33,39 @@ function currentMonthKey() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
+// Company rules a new month's balance is seeded from.
+async function loadSeedRules(companyId) {
+  const DeductionRule = require("./DeductionRule");
+  const LeaveAllowance = require("./LeaveAllowance");
+  const [rule, leaveRules] = await Promise.all([
+    DeductionRule.findOne({ company: companyId }),
+    LeaveAllowance.find({ company: companyId }),
+  ]);
+  return { rule, leaveRules };
+}
+
+// One employee's starting allowances for the month, from the company rules.
+function seedFor(employeeId, rule, leaveRules) {
+  let lateAllowed = rule?.lateAllowance?.bulkCount || 0;
+  if (rule?.lateAllowance?.mode === "custom") {
+    const override = rule.lateAllowance.perEmployee?.find(
+      (p) => p.employee?.toString() === employeeId.toString(),
+    );
+    lateAllowed = override ? override.count : 0;
+  }
+  const leaveUsed = leaveRules.map((lr) => {
+    let daysAllowed = lr.mode === "bulk" ? lr.bulkDays : 0;
+    if (lr.mode === "custom") {
+      const override = lr.perEmployee?.find(
+        (p) => p.employee?.toString() === employeeId.toString(),
+      );
+      daysAllowed = override ? override.days : 0;
+    }
+    return { leaveType: lr.leaveType, daysUsed: 0, daysAllowed };
+  });
+  return { lateAllowed, leaveUsed };
+}
+
 // Returns the current month's balance doc for an employee, creating it (seeded
 // from DeductionRule.lateAllowance + LeaveAllowance) if it doesn't exist yet.
 // ponytail: lazy per-employee creation on first access instead of a monthly cron reset.
@@ -44,29 +77,8 @@ attendanceBalanceSchema.statics.getOrCreateCurrentMonth = async function (
   let balance = await this.findOne({ employee: employeeId, month });
   if (balance) return balance;
 
-  const DeductionRule = require("./DeductionRule");
-  const LeaveAllowance = require("./LeaveAllowance");
-
-  const rule = await DeductionRule.findOne({ company: companyId });
-  let lateAllowed = rule?.lateAllowance?.bulkCount || 0;
-  if (rule?.lateAllowance?.mode === "custom") {
-    const override = rule.lateAllowance.perEmployee?.find(
-      (p) => p.employee?.toString() === employeeId.toString(),
-    );
-    lateAllowed = override ? override.count : 0;
-  }
-
-  const leaveRules = await LeaveAllowance.find({ company: companyId });
-  const leaveUsed = leaveRules.map((lr) => {
-    let daysAllowed = lr.mode === "bulk" ? lr.bulkDays : 0;
-    if (lr.mode === "custom") {
-      const override = lr.perEmployee?.find(
-        (p) => p.employee?.toString() === employeeId.toString(),
-      );
-      daysAllowed = override ? override.days : 0;
-    }
-    return { leaveType: lr.leaveType, daysUsed: 0, daysAllowed };
-  });
+  const { rule, leaveRules } = await loadSeedRules(companyId);
+  const { lateAllowed, leaveUsed } = seedFor(employeeId, rule, leaveRules);
 
   try {
     balance = await this.create({
@@ -86,6 +98,43 @@ attendanceBalanceSchema.statics.getOrCreateCurrentMonth = async function (
     }
   }
   return balance;
+};
+
+// Same as getOrCreateCurrentMonth for many employees of one company, in a fixed
+// number of queries: one read, and only if some are missing, one rules load,
+// one insert and one re-read. Returns a Map of employeeId string -> balance.
+attendanceBalanceSchema.statics.getOrCreateCurrentMonthBulk = async function (
+  employeeIds,
+  companyId,
+) {
+  const month = currentMonthKey();
+  const byEmp = new Map();
+  const found = await this.find({ employee: { $in: employeeIds }, month });
+  found.forEach((b) => byEmp.set(String(b.employee), b));
+
+  const missing = employeeIds.filter((id) => !byEmp.has(String(id)));
+  if (!missing.length) return byEmp;
+
+  const { rule, leaveRules } = await loadSeedRules(companyId);
+  const docs = missing.map((id) => ({
+    employee: id,
+    company: companyId,
+    month,
+    lateUsed: 0,
+    ...seedFor(id, rule, leaveRules),
+  }));
+  try {
+    await this.insertMany(docs, { ordered: false });
+  } catch (err) {
+    // Race: another request created some first. Duplicates are fine, anything else is not.
+    const errors = err.writeErrors || [];
+    if (!errors.length || errors.some((e) => (e.code ?? e.err?.code) !== 11000)) {
+      throw err;
+    }
+  }
+  const created = await this.find({ employee: { $in: missing }, month });
+  created.forEach((b) => byEmp.set(String(b.employee), b));
+  return byEmp;
 };
 
 // Applies an updated DeductionRule.lateAllowance to the current month's

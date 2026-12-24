@@ -11,6 +11,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -86,6 +87,8 @@ const EMPTY_FORM = {
   dueDate: '',
   estimatedHours: '',
   tags: '',
+  requireProof: false,
+  siteName: '',
 };
 
 const IMPORT_HEADERS = [
@@ -208,6 +211,8 @@ export default function TasksScreen() {
       dueDate: t.dueDate ? t.dueDate.slice(0, 10) : '',
       estimatedHours: t.estimatedHours != null ? String(t.estimatedHours) : '',
       tags: (t.tags || []).join(', '),
+      requireProof: !!t.requireProof,
+      siteName: t.siteName || '',
     });
     setChecklist((t.checklist || []).map((i: any) => ({ _id: i._id, text: i.text })));
     setNewItem('');
@@ -252,6 +257,7 @@ export default function TasksScreen() {
       await taskAPI.updateStatus(t._id, status);
     } catch (e: any) {
       Alert.alert('Error', e?.message || 'Failed to update status');
+      setSelected((s: any) => (s?._id === t._id ? { ...s, status: t.status } : s));
       load();
     }
   };
@@ -782,6 +788,7 @@ export default function TasksScreen() {
                   )}
 
                   <TaskFilesPanel
+                    task={selected}
                     taskId={selected._id}
                     attachments={selected.attachments || []}
                     isManager={canAssign}
@@ -790,7 +797,7 @@ export default function TasksScreen() {
                     }
                     meId={(user as any)?._id || (user as any)?.id}
                     onUpdated={(t: any) => {
-                      setSelected({ ...selected, attachments: t.attachments });
+                      setSelected(t);
                       load();
                     }}
                   />
@@ -991,6 +998,24 @@ export default function TasksScreen() {
                   placeholder="design, urgent"
                   placeholderTextColor="#9CA3AF"
                 />
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={[s.label, { flex: 1 }]}>
+                    Field proof required (photo + location)
+                  </Text>
+                  <Switch
+                    value={form.requireProof}
+                    onValueChange={v => setForm(f => ({ ...f, requireProof: v }))}
+                  />
+                </View>
+                {form.requireProof && (
+                  <TextInput
+                    style={s.input}
+                    value={form.siteName}
+                    onChangeText={v => setForm(f => ({ ...f, siteName: v }))}
+                    placeholder="Client / site name"
+                    placeholderTextColor="#9CA3AF"
+                  />
+                )}
                 <Text style={s.label}>Checklist (sub-steps)</Text>
                 {checklist.map((it, i) => (
                   <View

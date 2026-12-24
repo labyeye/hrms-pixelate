@@ -117,6 +117,7 @@ const tele = require("./utils/telemetry")(
 app.use(tele.middleware);
 app.use("/api/telemetry", tele.ingest);
 app.use("/api/crm/metrics", tele.metrics);
+app.use("/api/crm/adoption", require("./utils/adoption").router);
 app.use(
   "/api/crm/accounts",
   require("./utils/crmAccounts")(

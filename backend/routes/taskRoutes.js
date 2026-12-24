@@ -12,6 +12,7 @@ const {
   getTasks,
   getTask,
   updateTask,
+  reviewProof,
   updateTaskStatus,
   addComment,
   deleteTask,
@@ -41,6 +42,7 @@ router.patch("/:id/checklist/:itemId", protect, toggleChecklistItem);
 router.get("/:id", protect, getTask);
 router.put("/:id", protect, authorize(...ASSIGN_ROLES), updateTask);
 router.patch("/:id/status", protect, updateTaskStatus);
+router.patch("/:id/proof", protect, authorize(...ASSIGN_ROLES), reviewProof);
 router.post("/:id/comments", protect, addComment);
 router.delete("/:id", protect, authorize(...ASSIGN_ROLES), deleteTask);
 

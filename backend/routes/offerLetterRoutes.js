@@ -4,6 +4,7 @@ const {
   createOfferLetter,
   updateOfferLetter,
   deleteOfferLetter,
+  issueLetter,
 } = require("../controllers/offerLetterController");
 const { protect, authorize } = require("../middleware/auth");
 const router = express.Router();
@@ -31,6 +32,13 @@ router.delete(
   protect,
   authorize("super_admin", "hr_manager"),
   deleteOfferLetter,
+);
+
+router.post(
+  "/:id/issue",
+  protect,
+  authorize("super_admin", "hr_manager"),
+  issueLetter,
 );
 
 module.exports = router;

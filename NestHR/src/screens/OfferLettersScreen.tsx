@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -13,135 +13,45 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
-import { DatePickerField } from '../components/common/DatePickerField';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import {
   FileText,
   Plus,
   Trash2,
-  Eye,
   X,
   Send,
   ChevronLeft,
   Pencil,
 } from 'lucide-react-native';
-import { useNavigation } from '@react-navigation/native';
-import { offerLetterAPI, companyAPI } from '../api/api';
-import { useAuth } from '../contexts/AuthContext';
-import SlideInCard from '../components/motion/SlideInCard';
+import RNPrint from 'react-native-print';
+import { offerLetterAPI, employeeAPI } from '../api/api';
 import { C, useResponsive } from '../theme';
 import { CENTER } from '../components/common/centerModal';
-import RNPrint from 'react-native-print';
 
-const STATUS_CONFIG: Record<
-  string,
-  { color: string; bg: string; label: string }
-> = {
-  draft: { color: '#6B7280', bg: '#F8F9FA', label: 'Draft' },
-  sent: { color: C.primary, bg: '#EFF6FF', label: 'Sent' },
-  accepted: { color: C.success, bg: '#F0FDF4', label: 'Accepted' },
-  rejected: { color: C.danger, bg: '#FEF2F2', label: 'Rejected' },
-  expired: { color: C.warning, bg: '#FFF7ED', label: 'Expired' },
-};
+const PLACEHOLDERS =
+  '{{name}} {{empId}} {{designation}} {{department}} {{joiningDate}} {{exitDate}} {{salary}} {{ctc}} {{company}} {{date}}';
 
-const EMP_TYPES = [
-  'Full-time',
-  'Part-time',
-  'Contract',
-  'Internship',
-  'Freelance',
-];
+const escapeHtml = (v: string) =>
+  v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-const EMPTY_FORM = {
-  candidateName: '',
-  candidateEmail: '',
-  designation: '',
-  department: '',
-  joiningDate: '',
-  employmentType: 'Full-time',
-  ctc: '',
-  location: '',
-  validityDays: '7',
-};
-
-function buildOfferLetterHTML(data: any): string {
-  return `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8" />
-<style>
-  body { font-family: Arial, sans-serif; margin: 40px; color: #111; font-size: 13px; }
-  h1 { font-size: 22px; font-weight: 700; border-bottom: 3px solid #024BAB; padding-bottom: 8px; margin-bottom: 20px; }
-  .header { display: flex; justify-content: space-between; margin-bottom: 30px; }
-  .company { font-weight: 700; font-size: 16px; color: #024BAB; }
-  .date { color: #666; }
-  table { width: 100%; border-collapse: collapse; margin-top: 16px; }
-  th { background: #024BAB; color: white; padding: 8px 10px; text-align: left; font-size: 11px; text-transform: uppercase; }
-  td { padding: 8px 10px; border-bottom: 1px solid #eee; font-size: 13px; }
-  .footer { margin-top: 40px; border-top: 2px solid #024BAB; padding-top: 20px; }
-  .sig-line { margin-top: 50px; border-top: 1px solid #333; width: 200px; font-size: 10px; color: #666; padding-top: 4px; }
-</style>
-</head>
-<body>
-<div class="header">
-  <div class="company">${data.companyName || 'Company Name'}</div>
-  <div class="date">Date: ${new Date().toLocaleDateString('en-IN')}</div>
-</div>
-<h1>Offer Letter</h1>
-<p>Dear <strong>${data.candidateName}</strong>,</p>
-<p>We are pleased to offer you the position of <strong>${
-    data.designation
-  }</strong> at <strong>${data.companyName || 'our company'}</strong>.</p>
-<table>
-  <tr><th>Detail</th><th>Information</th></tr>
-  <tr><td>Position</td><td>${data.designation}</td></tr>
-  <tr><td>Department</td><td>${data.department || '—'}</td></tr>
-  <tr><td>Start Date</td><td>${data.joiningDate || '—'}</td></tr>
-  <tr><td>Employment Type</td><td>${
-    data.employmentType || 'Full-time'
-  }</td></tr>
-  <tr><td>Monthly CTC</td><td>₹${Number(data.ctc || 0).toLocaleString(
-    'en-IN',
-  )}</td></tr>
-  <tr><td>Work Location</td><td>${data.location || 'Office'}</td></tr>
-</table>
-<p style="margin-top:20px">This offer is valid for <strong>${
-    data.validityDays || 7
-  } days</strong> from the date of issue.</p>
-<div class="footer">
-  <p>We look forward to welcoming you to our team.</p>
-  <div class="sig-line">Authorised Signatory</div>
-  <div class="sig-line" style="margin-top:40px">Candidate Acceptance</div>
-</div>
-</body>
-</html>`;
-}
+const fullName = (e: any) => `${e.firstName || ''} ${e.lastName || ''}`.trim();
 
 export default function OfferLettersScreen() {
   const navigation = useNavigation<any>();
-  const { user } = useAuth();
   const { isTablet, maxContentWidth } = useResponsive();
-  const isHR = user?.role !== 'employee';
-
-  const [letters, setLetters] = useState<any[]>([]);
+  const [templates, setTemplates] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [showForm, setShowForm] = useState(false);
+  // null = closed, {} = new template
   const [editing, setEditing] = useState<any>(null);
-  const [form, setForm] = useState<any>(EMPTY_FORM);
+  const [form, setForm] = useState({ name: '', body: '' });
   const [saving, setSaving] = useState(false);
-  const [company, setCompany] = useState('');
-  const [printing, setPrinting] = useState<string | null>(null);
-  const [showEmpTypePicker, setShowEmpTypePicker] = useState(false);
+  const [issuing, setIssuing] = useState<any>(null);
 
   const load = useCallback(async () => {
     try {
-      const [letRes, compRes] = await Promise.all([
-        offerLetterAPI.getAll(),
-        companyAPI.getMe(),
-      ]);
-      setLetters(letRes.data || []);
-      setCompany(compRes.data?.name || compRes.name || '');
+      const res: any = await offerLetterAPI.getAll();
+      setTemplates(res.data || []);
     } catch (e: any) {
       Alert.alert('Error', e.message);
     } finally {
@@ -161,44 +71,20 @@ export default function OfferLettersScreen() {
     setRefreshing(false);
   };
 
-  const openCreate = () => {
-    setEditing(null);
-    setForm(EMPTY_FORM);
-    setShowForm(true);
-  };
-
-  const openEdit = (letter: any) => {
-    setEditing(letter);
-    setForm({
-      candidateName: letter.candidateName || '',
-      candidateEmail: letter.candidateEmail || '',
-      designation: letter.designation || '',
-      department: letter.department || '',
-      joiningDate: letter.joiningDate ? letter.joiningDate.split('T')[0] : '',
-      employmentType: letter.employmentType || 'Full-time',
-      ctc: String(letter.ctc || ''),
-      location: letter.location || '',
-      validityDays: String(letter.validityDays || '7'),
-    });
-    setShowForm(true);
+  const openForm = (t: any) => {
+    setForm({ name: t.name || '', body: t.body || '' });
+    setEditing(t);
   };
 
   const handleSave = async () => {
-    if (!form.candidateName.trim() || !form.designation.trim()) {
-      Alert.alert('Validation', 'Candidate name and designation are required');
+    if (!form.name.trim() || !form.body.trim()) {
+      Alert.alert('Validation', 'Name and letter text are required');
       return;
     }
     setSaving(true);
     try {
-      if (editing) {
-        await offerLetterAPI.update(editing._id, {
-          ...form,
-          ctc: Number(form.ctc) || 0,
-        });
-      } else {
-        await offerLetterAPI.create({ ...form, ctc: Number(form.ctc) || 0 });
-      }
-      setShowForm(false);
+      if (editing._id) await offerLetterAPI.update(editing._id, form);
+      else await offerLetterAPI.create(form);
       setEditing(null);
       load();
     } catch (e: any) {
@@ -208,16 +94,16 @@ export default function OfferLettersScreen() {
     }
   };
 
-  const handleDelete = (id: string, name: string) => {
-    Alert.alert('Delete Offer Letter', `Delete offer letter for "${name}"?`, [
+  const handleDelete = (t: any) => {
+    Alert.alert('Delete Template', `Delete "${t.name}"?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
           try {
-            await offerLetterAPI.delete(id);
-            setLetters(prev => prev.filter(l => l._id !== id));
+            await offerLetterAPI.delete(t._id);
+            setTemplates(prev => prev.filter(x => x._id !== t._id));
           } catch (e: any) {
             Alert.alert('Error', e.message);
           }
@@ -226,144 +112,26 @@ export default function OfferLettersScreen() {
     ]);
   };
 
-  const handlePrint = async (letter: any) => {
-    setPrinting(letter._id);
-    try {
-      const html = buildOfferLetterHTML({ ...letter, companyName: company });
-      await RNPrint.print({ html });
-    } catch (e: any) {
-      Alert.alert('Error', e.message);
-    } finally {
-      setPrinting(null);
-    }
-  };
-
-  const F = (label: string, key: string, props: any = {}) => (
-    <View key={key}>
-      <Text style={s.fieldLabel}>{label}</Text>
-      <TextInput
-        style={s.fieldInput}
-        value={form[key]}
-        onChangeText={(v: string) => setForm((p: any) => ({ ...p, [key]: v }))}
-        placeholderTextColor="#9CA3AF"
-        {...props}
-      />
-    </View>
-  );
-
-  const renderItem = ({ item, index }: { item: any; index: number }) => {
-    const cfg = STATUS_CONFIG[item.status] || STATUS_CONFIG.draft;
-    return (
-      <SlideInCard index={index} style={isTablet ? s.cardTablet : undefined}>
-        <View style={s.card}>
-          <View style={s.cardTop}>
-            <View style={s.cardIcon}>
-              <FileText size={20} color={C.primary} />
-            </View>
-            <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={s.cardName}>{item.candidateName}</Text>
-              <Text style={s.cardSub}>
-                {item.designation}
-                {item.department ? ` · ${item.department}` : ''}
-              </Text>
-              {item.joiningDate && (
-                <Text style={s.cardDate}>
-                  Joining:{' '}
-                  {new Date(item.joiningDate).toLocaleDateString('en-IN')}
-                </Text>
-              )}
-              {item.ctc > 0 && (
-                <Text style={s.cardDate}>
-                  CTC: ₹{Number(item.ctc).toLocaleString('en-IN')}/mo
-                </Text>
-              )}
-            </View>
-            <View
-              style={[
-                s.badge,
-                { backgroundColor: cfg.bg, borderColor: cfg.color },
-              ]}
-            >
-              <Text style={[s.badgeText, { color: cfg.color }]}>
-                {cfg.label}
-              </Text>
-            </View>
-          </View>
-
-          <View style={s.cardActions}>
-            <TouchableOpacity
-              style={s.actionBtn}
-              onPress={() => handlePrint(item)}
-              disabled={printing === item._id}
-            >
-              {printing === item._id ? (
-                <ActivityIndicator size="small" color={C.primary} />
-              ) : (
-                <>
-                  <Eye size={14} color={C.primary} />
-                  <Text style={s.actionBtnText}>Print</Text>
-                </>
-              )}
-            </TouchableOpacity>
-
-            {isHR && (
-              <>
-                <TouchableOpacity
-                  style={s.actionBtn}
-                  onPress={() => openEdit(item)}
-                >
-                  <Pencil size={14} color={C.primary} />
-                  <Text style={s.actionBtnText}>Edit</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[s.actionBtn, { borderColor: C.danger }]}
-                  onPress={() => handleDelete(item._id, item.candidateName)}
-                >
-                  <Trash2 size={14} color={C.danger} />
-                  <Text style={[s.actionBtnText, { color: C.danger }]}>
-                    Delete
-                  </Text>
-                </TouchableOpacity>
-              </>
-            )}
-          </View>
-        </View>
-      </SlideInCard>
-    );
-  };
+  const wide = isTablet
+    ? { maxWidth: maxContentWidth, width: '100%' as const, alignSelf: 'center' as const }
+    : undefined;
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
-      <View
-        style={[
-          s.header,
-          isTablet && {
-            maxWidth: maxContentWidth,
-            width: '100%',
-            alignSelf: 'center',
-          },
-        ]}
-      >
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={{ padding: 4, marginRight: 2 }}
-          hitSlop={8}
-        >
+      <View style={[s.header, wide]}>
+        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8}>
           <ChevronLeft size={22} color={C.black} />
         </TouchableOpacity>
         <FileText size={20} color={C.primary} />
-        <Text style={s.title}>Offer Letters</Text>
-        <View style={{ flex: 1 }} />
-        {isHR && (
-          <TouchableOpacity
-            style={s.addBtn}
-            onPress={openCreate}
-            accessibilityLabel="New Offer Letter"
-            hitSlop={8}
-          >
-            <Plus size={24} color={C.primary} />
-          </TouchableOpacity>
-        )}
+        <Text style={s.title}>Letters</Text>
+        <View style={s.flex} />
+        <TouchableOpacity
+          onPress={() => openForm({})}
+          accessibilityLabel="New template"
+          hitSlop={8}
+        >
+          <Plus size={24} color={C.primary} />
+        </TouchableOpacity>
       </View>
 
       {loading ? (
@@ -372,20 +140,9 @@ export default function OfferLettersScreen() {
         </View>
       ) : (
         <FlatList
-          key={isTablet ? 'tablet-grid-2' : 'mobile-list'}
-          data={letters}
-          keyExtractor={i => i._id}
-          numColumns={isTablet ? 2 : 1}
-          columnWrapperStyle={isTablet ? s.colWrapper : undefined}
-          renderItem={renderItem}
-          contentContainerStyle={[
-            { padding: 16, gap: 10, paddingBottom: 32 },
-            isTablet && {
-              maxWidth: maxContentWidth,
-              width: '100%',
-              alignSelf: 'center',
-            },
-          ]}
+          data={templates}
+          keyExtractor={t => t._id}
+          contentContainerStyle={[s.list, wide]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -393,325 +150,328 @@ export default function OfferLettersScreen() {
               tintColor={C.primary}
             />
           }
-          showsVerticalScrollIndicator={false}
           ListEmptyComponent={
-            <View style={s.empty}>
-              <FileText size={40} color="#D1D5DB" />
-              <Text style={s.emptyText}>No offer letters yet</Text>
-              {isHR && (
-                <Text style={s.emptyHint}>
-                  Tap "+" to create an offer letter
-                </Text>
-              )}
-            </View>
+            <Text style={s.empty}>No templates yet. Tap "+" to add one.</Text>
           }
+          renderItem={({ item }) => (
+            <View style={s.card}>
+              <Text style={s.cardName}>{item.name}</Text>
+              <Text style={s.cardSub} numberOfLines={2}>
+                {item.body}
+              </Text>
+              <View style={s.actions}>
+                <TouchableOpacity style={s.btn} onPress={() => setIssuing(item)}>
+                  <Send size={14} color={C.primary} />
+                  <Text style={s.btnText}>Issue</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={s.btn} onPress={() => openForm(item)}>
+                  <Pencil size={14} color={C.primary} />
+                  <Text style={s.btnText}>Edit</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={s.btn} onPress={() => handleDelete(item)}>
+                  <Trash2 size={14} color={C.danger} />
+                  <Text style={[s.btnText, { color: C.danger }]}>Delete</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
         />
       )}
 
-      {/* Create / Edit Modal */}
-      <Modal visible={showForm} transparent animationType="fade">
+      <Modal
+        visible={!!editing}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditing(null)}
+      >
         <View style={CENTER.overlay}>
           <View style={CENTER.card}>
-            <SafeAreaView style={s.safe} edges={['top']}>
-              <View style={s.modalHeader}>
-                <Text style={s.modalTitle}>
-                  {editing ? 'Edit Offer Letter' : 'New Offer Letter'}
-                </Text>
-                <TouchableOpacity onPress={() => setShowForm(false)}>
-                  <X size={24} color={C.black} />
-                </TouchableOpacity>
-              </View>
-              <ScrollView
-                contentContainerStyle={{ padding: 20, gap: 16 }}
-                keyboardShouldPersistTaps="handled"
-              >
-                {F('Candidate Name *', 'candidateName', {
-                  placeholder: 'Full name',
-                })}
-                {F('Email', 'candidateEmail', {
-                  placeholder: 'candidate@email.com',
-                  keyboardType: 'email-address',
-                  autoCapitalize: 'none',
-                })}
-                {F('Designation *', 'designation', {
-                  placeholder: 'e.g. Software Engineer',
-                })}
-                {F('Department', 'department', {
-                  placeholder: 'e.g. Engineering',
-                })}
-
-                <View style={{ flexDirection: 'row', gap: 12 }}>
-                  <View style={{ flex: 1 }}>
-                    <DatePickerField
-                      label="Joining Date"
-                      value={form.joiningDate}
-                      onChange={v =>
-                        setForm((p: any) => ({ ...p, joiningDate: v }))
-                      }
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    {F('Monthly CTC (₹)', 'ctc', {
-                      keyboardType: 'numeric',
-                      placeholder: '50000',
-                    })}
-                  </View>
-                </View>
-
-                <View>
-                  <Text style={s.fieldLabel}>Employment Type</Text>
-                  <TouchableOpacity
-                    style={s.selectBtn}
-                    onPress={() => setShowEmpTypePicker(true)}
-                  >
-                    <Text style={s.selectBtnText}>{form.employmentType}</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {F('Work Location', 'location', { placeholder: 'e.g. Mumbai' })}
-                {F('Validity (days)', 'validityDays', {
-                  keyboardType: 'numeric',
-                  placeholder: '7',
-                })}
-
-                <TouchableOpacity
-                  style={s.submitBtn}
-                  onPress={handleSave}
-                  disabled={saving}
-                >
-                  {saving ? (
-                    <ActivityIndicator color={C.white} />
-                  ) : (
-                    <>
-                      <Send size={16} color={C.white} />
-                      <Text style={s.submitBtnText}>
-                        {editing
-                          ? 'Update Offer Letter'
-                          : 'Create Offer Letter'}
-                      </Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              </ScrollView>
-            </SafeAreaView>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Employment Type Picker */}
-      <Modal visible={showEmpTypePicker} animationType="slide" transparent>
-        <View style={s.pickerOverlay}>
-          <View style={s.pickerSheet}>
-            <View style={s.pickerSheetHeader}>
-              <Text style={s.pickerSheetTitle}>Employment Type</Text>
-              <TouchableOpacity onPress={() => setShowEmpTypePicker(false)}>
-                <X size={20} color={C.black} />
+            <View style={s.header}>
+              <Text style={s.title}>
+                {editing?._id ? 'Edit Template' : 'New Template'}
+              </Text>
+              <View style={s.flex} />
+              <TouchableOpacity onPress={() => setEditing(null)} hitSlop={8}>
+                <X size={24} color={C.black} />
               </TouchableOpacity>
             </View>
-            {EMP_TYPES.map(t => (
+            <ScrollView
+              contentContainerStyle={s.formBody}
+              keyboardShouldPersistTaps="handled"
+            >
+              <TextInput
+                style={s.input}
+                value={form.name}
+                onChangeText={name => setForm(p => ({ ...p, name }))}
+                placeholder="Template name, e.g. Offer Letter"
+                placeholderTextColor="#9CA3AF"
+              />
+              <Text style={s.hint}>Placeholders: {PLACEHOLDERS}</Text>
+              <TextInput
+                style={[s.input, s.bodyInput]}
+                value={form.body}
+                onChangeText={body => setForm(p => ({ ...p, body }))}
+                placeholder="Type or paste your letter here"
+                placeholderTextColor="#9CA3AF"
+                multiline
+              />
               <TouchableOpacity
-                key={t}
-                style={[
-                  s.sheetOption,
-                  form.employmentType === t && s.sheetOptionActive,
-                ]}
-                onPress={() => {
-                  setForm((p: any) => ({ ...p, employmentType: t }));
-                  setShowEmpTypePicker(false);
-                }}
+                style={s.primary}
+                onPress={handleSave}
+                disabled={saving}
               >
-                <Text
-                  style={[
-                    s.sheetOptionText,
-                    form.employmentType === t && { color: C.primary },
-                  ]}
-                >
-                  {t}
+                <Text style={s.primaryText}>
+                  {saving ? 'Saving…' : 'Save Template'}
                 </Text>
               </TouchableOpacity>
-            ))}
+            </ScrollView>
           </View>
         </View>
       </Modal>
+
+      {issuing && (
+        <IssueLetter
+          template={issuing}
+          onClose={() => {
+            setIssuing(null);
+            load();
+          }}
+        />
+      )}
     </SafeAreaView>
+  );
+}
+
+function IssueLetter({
+  template,
+  onClose,
+}: {
+  template: any;
+  onClose: () => void;
+}) {
+  const [employees, setEmployees] = useState<any[]>([]);
+  const [search, setSearch] = useState('');
+  // null = not chosen yet, {} = new candidate
+  const [person, setPerson] = useState<any>(null);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [fields, setFields] = useState<string[]>([]);
+  const [result, setResult] = useState({ content: '', missing: [] as string[] });
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    employeeAPI
+      .getAll()
+      .then((r: any) => setEmployees(r.data || []))
+      .catch((e: any) => Alert.alert('Error', e.message));
+  }, []);
+
+  useEffect(() => {
+    if (!person) return;
+    let stale = false;
+    const t = setTimeout(() => {
+      offerLetterAPI
+        .issue(template._id, { employeeId: person._id, values })
+        .then((r: any) => {
+          if (stale) return;
+          setResult(r.data);
+          // Keep a box on screen once it has appeared, so typing doesn't remove it.
+          setFields(f => Array.from(new Set([...f, ...r.data.missing])));
+        })
+        .catch((e: any) => !stale && Alert.alert('Error', e.message));
+    }, 300);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [template._id, person, values]);
+
+  const incomplete = !result.content || result.missing.length > 0;
+
+  const print = async () => {
+    try {
+      await RNPrint.print({
+        html: `<body style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;margin:48px;white-space:pre-wrap">${escapeHtml(
+          result.content,
+        )}</body>`,
+      });
+    } catch (e: any) {
+      Alert.alert('Error', e.message);
+    }
+  };
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await offerLetterAPI.issue(template._id, {
+        employeeId: person._id,
+        values,
+        save: true,
+      });
+      Alert.alert('Saved', "Letter added to the employee's documents.");
+      onClose();
+    } catch (e: any) {
+      Alert.alert('Error', e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const q = search.trim().toLowerCase();
+  const matches = employees
+    .filter(e => `${fullName(e)} ${e.employeeId}`.toLowerCase().includes(q))
+    .slice(0, 30);
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={CENTER.overlay}>
+        <View style={CENTER.card}>
+          <View style={s.header}>
+            <Text style={s.title} numberOfLines={1}>
+              {template.name}
+            </Text>
+            <View style={s.flex} />
+            <TouchableOpacity onPress={onClose} hitSlop={8}>
+              <X size={24} color={C.black} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView
+            contentContainerStyle={s.formBody}
+            keyboardShouldPersistTaps="handled"
+          >
+            {!person ? (
+              <>
+                <TouchableOpacity style={s.row} onPress={() => setPerson({})}>
+                  <Text style={s.btnText}>+ New candidate (type details)</Text>
+                </TouchableOpacity>
+                <TextInput
+                  style={s.input}
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Search employee"
+                  placeholderTextColor="#9CA3AF"
+                />
+                {matches.map(e => (
+                  <TouchableOpacity
+                    key={e._id}
+                    style={s.row}
+                    onPress={() => setPerson(e)}
+                  >
+                    <Text style={s.rowText}>
+                      {fullName(e)} ({e.employeeId})
+                      {e.status && e.status !== 'active' ? ` · ${e.status}` : ''}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </>
+            ) : (
+              <>
+                {fields.map(k => (
+                  <TextInput
+                    key={k}
+                    style={s.input}
+                    value={values[k] || ''}
+                    onChangeText={v => setValues(p => ({ ...p, [k]: v }))}
+                    placeholder={k}
+                    placeholderTextColor="#9CA3AF"
+                  />
+                ))}
+                <Text style={s.preview}>{result.content}</Text>
+                <TouchableOpacity
+                  style={[s.primary, incomplete && s.disabled]}
+                  onPress={print}
+                  disabled={incomplete}
+                >
+                  <Text style={s.primaryText}>Print / Save PDF</Text>
+                </TouchableOpacity>
+                {person._id && (
+                  <TouchableOpacity
+                    style={[s.row, incomplete && s.disabled]}
+                    onPress={save}
+                    disabled={incomplete || busy}
+                  >
+                    <Text style={s.btnText}>Save to Employee Documents</Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
+  flex: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    backgroundColor: C.white,
+    padding: 16,
     borderBottomWidth: 2,
     borderBottomColor: C.black,
+    backgroundColor: '#fff',
   },
-  title: { fontSize: 20, fontWeight: '400', color: C.black },
-  addBtn: { padding: 4 },
+  title: { fontSize: 20, color: C.black, flexShrink: 1 },
   loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  empty: { alignItems: 'center', paddingTop: 60, gap: 8 },
-  emptyText: { fontSize: 14, fontWeight: '400', color: '#6B7280' },
-  emptyHint: { fontSize: 12, color: '#D1D5DB', fontWeight: '400' },
-  colWrapper: { gap: 10 },
-  cardTablet: { flex: 1 },
+  list: { padding: 16, gap: 10, paddingBottom: 32 },
+  empty: { textAlign: 'center', color: '#6B7280', marginTop: 48 },
   card: {
-    backgroundColor: C.white,
+    backgroundColor: '#fff',
     borderWidth: 2,
-    borderRadius: 8,
-    borderRightWidth: 4,
-    borderBottomWidth: 4,
-    borderRightColor: '#0A0A0A',
-    borderBottomColor: '#0A0A0A',
     borderColor: C.black,
-    padding: 16,
-  },
-  cardTop: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 12 },
-  cardIcon: {
-    width: 40,
-    height: 40,
-    backgroundColor: '#EFF6FF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderRightWidth: 4,
-    borderBottomWidth: 4,
-    borderRightColor: '#0A0A0A',
-    borderBottomColor: '#0A0A0A',
     borderRadius: 8,
-    borderColor: C.black,
+    padding: 14,
+    gap: 8,
   },
-  cardName: { fontSize: 14, fontWeight: '400', color: C.black },
-  cardSub: { fontSize: 11, color: C.primary, fontWeight: '400', marginTop: 2 },
-  cardDate: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-  badge: {
-    borderWidth: 2,
-    borderRadius: 999,
-    borderColor: '#0A0A0A',
-    borderRightWidth: 4,
-    borderBottomWidth: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  badgeText: {
-    textTransform: 'capitalize',
-    fontSize: 11,
-    fontWeight: '400',
-  },
-  cardActions: { flexDirection: 'row', gap: 8, paddingTop: 12 },
-  actionBtn: {
+  cardName: { fontSize: 16, fontWeight: '700', color: C.black },
+  cardSub: { fontSize: 12, color: '#6B7280' },
+  actions: { flexDirection: 'row', gap: 8 },
+  btn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    borderWidth: 2,
-    borderRightWidth: 4,
-    borderBottomWidth: 4,
-    borderRightColor: '#0A0A0A',
-    borderBottomColor: '#0A0A0A',
-    borderRadius: 8,
-    borderColor: C.primary,
-    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: C.black,
+    borderRadius: 6,
+    paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  actionBtnText: {
-    color: C.primary,
-    fontSize: 11,
-    fontWeight: '400',
+  btnText: { fontSize: 13, fontWeight: '600', color: C.primary },
+  formBody: { padding: 16, gap: 12 },
+  input: {
+    borderWidth: 2,
+    borderColor: C.black,
+    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: C.black,
   },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  bodyInput: { minHeight: 280, textAlignVertical: 'top' },
+  hint: { fontSize: 11, color: '#6B7280' },
+  row: {
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 6,
+    padding: 12,
     alignItems: 'center',
-    padding: 20,
-    backgroundColor: C.white,
-    borderBottomWidth: 2,
-    borderBottomColor: C.black,
   },
-  modalTitle: { fontSize: 18, fontWeight: '400', color: C.black },
-  fieldLabel: {
-    fontSize: 12,
-    fontWeight: '400',
+  rowText: { color: C.black },
+  preview: {
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 6,
+    padding: 12,
     color: C.black,
-    marginBottom: 6,
+    lineHeight: 20,
   },
-  fieldInput: {
-    borderWidth: 2,
-    borderRadius: 8,
-    borderRightWidth: 4,
-    borderBottomWidth: 4,
-    borderRightColor: '#0A0A0A',
-    borderBottomColor: '#0A0A0A',
-    borderColor: C.black,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    fontSize: 14,
-    fontWeight: '400',
-    color: C.black,
-    backgroundColor: C.white,
-  },
-  selectBtn: {
-    borderWidth: 2,
-    borderRadius: 8,
-    borderRightWidth: 4,
-    borderBottomWidth: 4,
-    borderRightColor: '#0A0A0A',
-    borderBottomColor: '#0A0A0A',
-    borderColor: C.black,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    backgroundColor: C.white,
-  },
-  selectBtnText: { fontSize: 14, fontWeight: '400', color: C.black },
-  submitBtn: {
+  primary: {
     backgroundColor: C.primary,
-    borderWidth: 2,
-    borderRadius: 8,
-    borderRightWidth: 4,
-    borderBottomWidth: 4,
-    borderRightColor: '#0A0A0A',
-    borderBottomColor: '#0A0A0A',
-    borderColor: C.black,
-    paddingVertical: 16,
-    flexDirection: 'row',
+    borderRadius: 6,
+    padding: 14,
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 8,
   },
-  submitBtnText: {
-    color: C.white,
-    fontWeight: '400',
-    fontSize: 14,
-  },
-  pickerOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  pickerSheet: {
-    backgroundColor: C.white,
-    borderWidth: 2,
-    borderColor: C.black,
-    borderRadius: 8,
-  },
-  pickerSheetHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: 16,
-    borderBottomWidth: 2,
-    borderBottomColor: C.black,
-  },
-  pickerSheetTitle: { fontSize: 16, fontWeight: '400', color: C.black },
-  sheetOption: {
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: 2,
-    borderBottomColor: C.black,
-  },
-  sheetOptionActive: { backgroundColor: '#EFF6FF' },
-  sheetOptionText: { fontSize: 15, fontWeight: '400', color: C.black },
+  primaryText: { color: '#fff', fontWeight: '700' },
+  disabled: { opacity: 0.4 },
 });
