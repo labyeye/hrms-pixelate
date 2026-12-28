@@ -3,6 +3,7 @@ const FormData = require("form-data");
 const Setting = require("../models/Setting");
 const { getCompanyFeatures } = require("../utils/planFeatures");
 const credits = require("./creditsService");
+const WhatsAppDaily = require("../models/WhatsAppDaily");
 const { whatsappResult } = require("./monitorService");
 
 // ─── Internal: upload a buffer to Meta Media API → returns media_id ──────────
@@ -125,6 +126,7 @@ async function sendTemplate(
   }
   whatsappResult(companyId);
   if (hold) await credits.commit(hold, sent?.messages?.[0]?.id);
+  if (hold?.free) WhatsAppDaily.count(companyId); // no ledger row for these: keep a daily total for usage metrics
 }
 
 function postToMeta(phoneNumberId, accessToken, body) {
