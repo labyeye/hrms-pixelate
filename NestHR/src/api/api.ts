@@ -1136,6 +1136,11 @@ export const offerLetterAPI = {
       body: JSON.stringify(body),
     }),
   delete: (id: string) => request(`/offer-letters/${id}`, { method: 'DELETE' }),
+  issue: (id: string, body: object) =>
+    request(`/offer-letters/${id}/issue`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };
 
 export const paymentMethodAPI = {
@@ -1280,6 +1285,8 @@ export const announcementAPI = {
 };
 
 export type TaskBody = {
+  requireProof?: boolean;
+  siteName?: string;
   title: string;
   description?: string;
   instructions?: string;
@@ -1345,9 +1352,15 @@ export const taskAPI = {
     id: string,
     files: PickedFile[],
     purpose: 'reference' | 'work',
+    location?: { latitude: number; longitude: number; accuracy: number },
   ) => {
     const fd = new FormData();
     fd.append('purpose', purpose);
+    if (location) {
+      fd.append('lat', String(location.latitude));
+      fd.append('lng', String(location.longitude));
+      fd.append('accuracy', String(location.accuracy));
+    }
     files.forEach(f =>
       fd.append('files', { uri: f.uri, type: f.type, name: f.name } as any),
     );
@@ -1369,6 +1382,11 @@ export const taskAPI = {
     request(`/tasks/${id}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
+    }),
+  reviewProof: (id: string, action: 'approve' | 'redo', remark: string) =>
+    request(`/tasks/${id}/proof`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action, remark }),
     }),
   addComment: (id: string, message: string) =>
     request(`/tasks/${id}/comments`, {

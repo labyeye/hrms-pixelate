@@ -33,13 +33,16 @@ const headcount = async (companyIds) => {
 
 // Per company: how many employees marked attendance (check-in or check-out) since `since`.
 const attendanceActivity = async (since) => {
+  const inWindow = { $gte: since, $lte: new Date() };
   const companies = await Company.find().select("name email status createdBy").lean();
   const ids = companies.map((c) => c._id);
   const [heads, marks, admins] = await Promise.all([
     headcount(ids),
     Attendance.aggregate([
-      { $match: { $or: [{ checkIn: { $gte: since } }, { checkOut: { $gte: since } }] } },
-      { $group: { _id: "$employee", last: { $max: { $ifNull: ["$checkOut", "$checkIn"] } } } },
+      // Up to now only: a wrongly dated punch in the future must not keep a company "active" for ever.
+      { $match: { $or: [{ checkIn: inWindow }, { checkOut: inWindow }] } },
+      { $project: { employee: 1, at: { $filter: { input: ["$checkIn", "$checkOut"], cond: { $and: [{ $ne: ["$$this", null] }, { $lte: ["$$this", inWindow.$lte] }] } } } } },
+      { $group: { _id: "$employee", last: { $max: { $max: "$at" } } } },
     ]),
     User.find({ company: { $in: ids }, role: "super_admin" }).select("company name email lastLogin").lean(),
   ]);

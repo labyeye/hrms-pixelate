@@ -8,7 +8,11 @@ import {
   Linking,
   ActivityIndicator,
   StyleSheet,
+  TextInput,
+  PermissionsAndroid,
+  Platform,
 } from 'react-native';
+import Geolocation from '@react-native-community/geolocation';
 import {
   Paperclip,
   X,
@@ -16,11 +20,14 @@ import {
   Film,
   Image as ImageIcon,
   Trash2,
+  Camera,
+  MapPin,
 } from 'lucide-react-native';
 import DocumentPicker, { types } from 'react-native-document-picker';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { taskAPI, PickedFile } from '../../api/api';
 import { C } from '../../theme';
+import { getPreciseLocation } from '../../utils/location';
 
 export const MAX_FILES = 10;
 const MAX_MB = 100;
@@ -33,7 +40,21 @@ export type TaskAttachment = {
   kind: 'image' | 'video' | 'document';
   purpose: 'reference' | 'work';
   uploadedBy?: { _id?: string; name?: string } | string;
+  uploadedAt?: string;
+  location?: { lat?: number; lng?: number; accuracy?: number };
 };
+
+async function askPermissions(camera: boolean) {
+  if (Platform.OS !== 'android') {
+    Geolocation.requestAuthorization();
+    return true;
+  }
+  const { PERMISSIONS, RESULTS } = PermissionsAndroid;
+  const wanted = [PERMISSIONS.ACCESS_FINE_LOCATION];
+  if (camera) wanted.push(PERMISSIONS.CAMERA);
+  const res = await PermissionsAndroid.requestMultiple(wanted);
+  return wanted.every(p => res[p] === RESULTS.GRANTED);
+}
 
 export const fmtSize = (n: number) =>
   n >= 1048576
@@ -206,6 +227,22 @@ function Attachment({
           ? ` · ${att.uploadedBy.name}`
           : ''}
       </Text>
+      {att.location?.lat != null && (
+        <TouchableOpacity
+          style={st.locRow}
+          onPress={() =>
+            Linking.openURL(
+              `https://www.google.com/maps?q=${att.location!.lat},${att.location!.lng}`,
+            )
+          }
+        >
+          <MapPin size={12} color={C.primary} />
+          <Text style={st.link}>View location</Text>
+        </TouchableOpacity>
+      )}
+      {!!att.uploadedAt && (
+        <Text style={st.sub}>{new Date(att.uploadedAt).toLocaleString('en-IN')}</Text>
+      )}
       <View style={{ flexDirection: 'row', gap: 12, marginTop: 4 }}>
         <TouchableOpacity onPress={() => open(false)}>
           <Text style={st.link}>{att.kind === 'video' ? 'Play' : 'Open'}</Text>
@@ -224,6 +261,7 @@ function Attachment({
 }
 
 export function TaskFilesPanel({
+  task,
   taskId,
   attachments,
   isManager,
@@ -231,6 +269,7 @@ export function TaskFilesPanel({
   meId,
   onUpdated,
 }: {
+  task: any;
   taskId: string;
   attachments: TaskAttachment[];
   isManager: boolean;
@@ -252,7 +291,12 @@ export function TaskFilesPanel({
   const upload = async () => {
     setBusy(true);
     try {
-      const r: any = await taskAPI.addFiles(taskId, pending, purpose);
+      // Work uploads carry the location when the phone can give one.
+      const location =
+        purpose === 'work' && (await askPermissions(false))
+          ? await getPreciseLocation(50, 8000).catch(() => undefined)
+          : undefined;
+      const r: any = await taskAPI.addFiles(taskId, pending, purpose, location);
       onUpdated(r.data);
       setPending([]);
     } catch (e: any) {
@@ -261,6 +305,44 @@ export function TaskFilesPanel({
       setBusy(false);
     }
   };
+  // Field proof: camera only (no gallery, so old photos can't be used), with location.
+  const needsProof = !!task.requireProof && isAssignee;
+  const takeProof = async () => {
+    if (!(await askPermissions(true))) {
+      return Alert.alert('Permission needed', 'Allow camera and location to upload proof.');
+    }
+    const shot = await launchCamera({ mediaType: 'photo', quality: 0.7 });
+    const a = shot.assets?.[0];
+    if (!a?.uri) return;
+    setBusy(true);
+    try {
+      const location = await getPreciseLocation(30, 15000);
+      const file = {
+        uri: a.uri,
+        type: a.type || 'image/jpeg',
+        name: a.fileName || `proof_${Date.now()}.jpg`,
+        size: a.fileSize,
+      };
+      const r: any = await taskAPI.addFiles(taskId, [file], 'work', location);
+      onUpdated(r.data);
+    } catch (e: any) {
+      Alert.alert('Upload failed', e.message || 'Try again');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const [remark, setRemark] = useState('');
+  const review = async (action: 'approve' | 'redo') => {
+    try {
+      const r: any = await taskAPI.reviewProof(taskId, action, remark);
+      onUpdated(r.data);
+      setRemark('');
+    } catch (e: any) {
+      Alert.alert('Error', e.message);
+    }
+  };
+
   const remove = (a: TaskAttachment) =>
     Alert.alert('Remove file?', a.name, [
       { text: 'Cancel', style: 'cancel' },
@@ -303,9 +385,60 @@ export function TaskFilesPanel({
 
   return (
     <View>
+      {task.requireProof && (
+        <View style={st.uploadBox}>
+          <Text style={st.section}>
+            Field proof required{task.siteName ? ` · ${task.siteName}` : ''}
+          </Text>
+          <Text style={st.sub}>
+            {task.proofStatus === 'approved'
+              ? 'Approved'
+              : task.proofStatus === 'submitted'
+              ? 'Waiting for review'
+              : task.proofStatus === 'redo'
+              ? `Redo needed${task.proofRemark ? `: ${task.proofRemark}` : ''}`
+              : 'Photo with location needed before completing'}
+          </Text>
+          {task.proofStatus === 'submitted' && isManager && !isAssignee && (
+            <View style={{ marginTop: 8, gap: 8 }}>
+              <TextInput
+                style={st.input}
+                value={remark}
+                onChangeText={setRemark}
+                placeholder="Remark (for redo)"
+                placeholderTextColor="#9CA3AF"
+              />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity style={st.seg} onPress={() => review('approve')}>
+                  <Text style={{ color: C.success }}>Approve</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={st.seg} onPress={() => review('redo')}>
+                  <Text style={{ color: C.danger }}>Redo</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+          {needsProof && task.proofStatus !== 'approved' && (
+            <TouchableOpacity
+              style={[st.uploadBtn, busy && { opacity: 0.6 }]}
+              disabled={busy}
+              onPress={takeProof}
+            >
+              {busy ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <View style={st.locRow}>
+                  <Camera size={16} color="#fff" />
+                  <Text style={{ color: '#fff' }}>Take proof photo</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
       {group('Reference files', refs)}
       {group('Submitted work', work)}
-      {(isManager || isAssignee) && (
+      {(isManager || isAssignee) && !needsProof && (
         <View style={st.uploadBox}>
           {isManager && (
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
@@ -352,6 +485,14 @@ const st = StyleSheet.create({
   label: { fontSize: 12, color: C.black, marginTop: 12, marginBottom: 6 },
   section: { fontSize: 13, color: C.black, fontWeight: '600', marginBottom: 6 },
   sub: { fontSize: 11, color: '#6B7280' },
+  locRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  input: {
+    borderWidth: 1.5,
+    borderColor: C.black,
+    borderRadius: 6,
+    padding: 8,
+    color: C.black,
+  },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   card: {
     width: '48%',

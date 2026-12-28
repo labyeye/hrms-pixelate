@@ -56,8 +56,16 @@ const taskSchema = new mongoose.Schema(
         purpose: { type: String, enum: ["reference", "work"], default: "reference" },
         uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
         uploadedAt: { type: Date, default: Date.now },
+        // where the phone/browser was when this file was uploaded
+        location: { lat: Number, lng: Number, accuracy: Number },
       },
     ],
+    // Field visit: the assignee must upload a photo with location before completing.
+    requireProof: { type: Boolean, default: false },
+    siteName: { type: String, default: "", trim: true, maxlength: 200 },
+    proofStatus: { type: String, enum: ["", "submitted", "approved", "redo"], default: "" },
+    proofRemark: { type: String, default: "", maxlength: 500 },
+    proofRedoAt: Date, // proof uploaded before this no longer counts
     late: { type: Boolean, default: false },
     lateMarkedAt: { type: Date },
     statusHistory: [

@@ -118,7 +118,12 @@ app.use(tele.middleware);
 app.use(require("./middleware/monitor")); // Live Metrics: endpoint timings, change signals, missing audit rows
 app.use("/api/telemetry", tele.ingest);
 app.use("/api/crm/metrics", tele.metrics);
-app.use("/api/crm/insights", tele.guard, require("./utils/usageInsights").router); // behaviour, retention, marketing
+app.use("/api/crm/adoption", require("./utils/adoption").router);
+app.use(
+  "/api/crm/insights",
+  tele.guard,
+  require("./utils/usageInsights").router,
+); // behaviour, retention, marketing
 app.use("/api/crm/simple", tele.guard, require("./utils/simpleMetrics").router); // live users, pages and features per day
 app.use(
   "/api/crm/accounts",

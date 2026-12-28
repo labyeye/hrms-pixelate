@@ -13,7 +13,18 @@ export interface TaskAttachment {
   purpose: "reference" | "work";
   uploadedBy?: { _id?: string; name?: string } | string;
   uploadedAt: string;
+  location?: { lat?: number; lng?: number; accuracy?: number };
 }
+
+const browserLocation = () =>
+  new Promise<GeolocationCoordinates | undefined>((resolve) => {
+    if (!navigator.geolocation) return resolve(undefined);
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve(p.coords),
+      () => resolve(undefined),
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  });
 
 export const MAX_FILE_MB = 100;
 export const MAX_FILES = 10;
@@ -200,6 +211,17 @@ function AttachmentCard({
           {fmtSize(att.size)}
           {by ? ` · ${by}` : ""}
         </p>
+        <p className="text-muted-foreground">{new Date(att.uploadedAt).toLocaleString("en-IN")}</p>
+        {att.location?.lat != null && (
+          <a
+            href={`https://www.google.com/maps?q=${att.location.lat},${att.location.lng}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#024BAB] font-bold"
+          >
+            View location
+          </a>
+        )}
         <div className="flex items-center gap-2 mt-1.5">
           {att.kind !== "video" && att.mime !== "text/csv" && (
             <button type="button" onClick={() => open(false)} className="text-[#024BAB] font-bold">
@@ -227,6 +249,7 @@ function AttachmentCard({
 
 /** Reference material + submitted work for a task, with upload for the right people. */
 export function TaskFilesPanel({
+  task,
   taskId,
   attachments,
   isManager,
@@ -234,6 +257,7 @@ export function TaskFilesPanel({
   meId,
   onUpdated,
 }: {
+  task: { requireProof?: boolean; siteName?: string; proofStatus?: string; proofRemark?: string };
   taskId: string;
   attachments: TaskAttachment[];
   isManager: boolean;
@@ -254,7 +278,9 @@ export function TaskFilesPanel({
     if (!pending.length) return;
     setBusy(true);
     try {
-      const r = await taskAPI.addFiles(taskId, pending, purpose);
+      // Work uploads carry the location when the browser is allowed to give one.
+      const location = purpose === "work" ? await browserLocation() : undefined;
+      const r = await taskAPI.addFiles(taskId, pending, purpose, location);
       onUpdated(r.data);
       setPending([]);
       toast({ title: purpose === "work" ? "Work uploaded" : "Files added" });
@@ -262,6 +288,18 @@ export function TaskFilesPanel({
       toast({ title: e.message || "Upload failed", variant: "destructive" });
     } finally {
       setBusy(false);
+    }
+  };
+  // A field proof has to come from the phone camera, so the assignee can't upload it here.
+  const needsProof = !!task.requireProof && isAssignee;
+  const [remark, setRemark] = useState("");
+  const review = async (action: "approve" | "redo") => {
+    try {
+      const r = await taskAPI.reviewProof(taskId, action, remark);
+      onUpdated(r.data);
+      setRemark("");
+    } catch (e: any) {
+      toast({ title: e.message, variant: "destructive" });
     }
   };
   const remove = async (a: TaskAttachment) => {
@@ -295,9 +333,44 @@ export function TaskFilesPanel({
 
   return (
     <div className="border-t-2 border-black/10 pt-4 space-y-4">
+      {task.requireProof && (
+        <div className="border-2 border-black/15 p-2.5 space-y-2 text-xs">
+          <p className="font-bold uppercase">
+            Field proof required{task.siteName ? ` · ${task.siteName}` : ""}
+          </p>
+          <p>
+            {task.proofStatus === "approved"
+              ? "Approved"
+              : task.proofStatus === "submitted"
+                ? "Waiting for review"
+                : task.proofStatus === "redo"
+                  ? `Redo needed${task.proofRemark ? `: ${task.proofRemark}` : ""}`
+                  : "Photo with location needed before completing"}
+          </p>
+          {needsProof && task.proofStatus !== "approved" && (
+            <p className="text-muted-foreground">Take the proof photo from the mobile app.</p>
+          )}
+          {task.proofStatus === "submitted" && isManager && !isAssignee && (
+            <div className="flex gap-2">
+              <input
+                value={remark}
+                onChange={(e) => setRemark(e.target.value)}
+                placeholder="Remark (for redo)"
+                className="flex-1 border-2 border-black px-2 py-1"
+              />
+              <button type="button" onClick={() => review("approve")} className="border-2 border-black px-3 py-1 font-bold text-[#00C48C]">
+                Approve
+              </button>
+              <button type="button" onClick={() => review("redo")} className="border-2 border-black px-3 py-1 font-bold text-[#EF4444]">
+                Redo
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       <Group title="Reference files" list={refs} />
       <Group title="Submitted work" list={work} />
-      {canUpload && (
+      {canUpload && !needsProof && (
         <div className="border-2 border-black/15 p-2.5 space-y-2 bg-[#F8FAFF]">
           {isManager && (
             <div className="flex gap-2 text-xs">
