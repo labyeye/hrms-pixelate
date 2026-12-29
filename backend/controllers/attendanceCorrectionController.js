@@ -2,25 +2,7 @@ const asyncHandler = require("express-async-handler");
 const AttendanceCorrectionRequest = require("../models/AttendanceCorrectionRequest");
 const Attendance = require("../models/Attendance");
 const Employee = require("../models/Employee");
-const Shift = require("../models/Shift");
-
-const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-
-async function resolveStatus(employeeId, checkIn, requestedStatus) {
-  if (!checkIn || requestedStatus !== "present") return requestedStatus;
-  const emp = await Employee.findById(employeeId).select("shift");
-  if (!emp?.shift) return requestedStatus;
-  const shift = await Shift.findById(emp.shift).select("startTime");
-  if (!shift?.startTime) return requestedStatus;
-
-  const [shiftH, shiftM] = shift.startTime.split(":").map(Number);
-  const shiftStartMinutes = shiftH * 60 + shiftM;
-  const checkInIST = new Date(new Date(checkIn).getTime() + IST_OFFSET_MS);
-  const checkInMinutes =
-    checkInIST.getUTCHours() * 60 + checkInIST.getUTCMinutes();
-
-  return checkInMinutes > shiftStartMinutes + 15 ? "late" : requestedStatus;
-}
+const { resolveStatus } = require("./attendanceController");
 
 exports.createRequest = asyncHandler(async (req, res) => {
   const { date, type, checkIn, checkOut, reason } = req.body;

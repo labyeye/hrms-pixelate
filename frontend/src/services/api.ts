@@ -1402,3 +1402,12 @@ export const legalAPI = {
     return r.data ?? r;
   },
 };
+
+// Permission for the Nesto assistant (backend /api/nesto). Used by pages/ConnectNestoPage.
+export const nestoAPI = {
+  authorize: (challenge: string, state: string) =>
+    request("/nesto/authorize", {
+      method: "POST",
+      body: JSON.stringify({ challenge, state }),
+    }),
+};

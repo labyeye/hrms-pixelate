@@ -566,10 +566,10 @@ export default function AttendanceSettingsPage() {
                       }
                     />
                     <NumField
-                      label="Half Day if late by (min)"
+                      label="Needs approval if late by (min)"
                       value={settings.halfDayThresholdMinutes}
                       onChange={(v) => set({ halfDayThresholdMinutes: v })}
-                      hint={`Half day (50% pay) after ${fmt(settings.shiftStartHour, settings.shiftStartMinute + settings.halfDayThresholdMinutes)}`}
+                      hint={`Check-in after ${fmt(settings.shiftStartHour, settings.shiftStartMinute + settings.halfDayThresholdMinutes)} stays pending until Super Admin or HR sets the status`}
                     />
                   </div>
                 </div>
@@ -643,7 +643,7 @@ export default function AttendanceSettingsPage() {
                           ? "The day counts as a Half day (50% pay)."
                           : "The day is marked Late."}{" "}
                     Applied automatically about an hour after shift end.
-                    Employees with overtime enabled are skipped.
+                    For employees with overtime enabled, it applies at 6 AM the next day.
                   </p>
                 </div>
               </div>

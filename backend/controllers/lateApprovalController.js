@@ -67,7 +67,7 @@ const resolveLateApproval = asyncHandler(async (req, res) => {
 
   await Attendance.findOneAndUpdate(
     { employee: approval.employee, date: approval.date },
-    { status: resolvedStatus, approvalPending: false },
+    { status: resolvedStatus, approvalPending: false, statusLocked: true },
   );
 
   notifyEmployee(approval.employee, {

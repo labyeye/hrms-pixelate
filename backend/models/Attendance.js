@@ -29,6 +29,7 @@ const attendanceSchema = new mongoose.Schema(
     notes: { type: String },
     leaveDeductSalary: { type: Boolean, default: true }, // for on_leave records: true = deduct, false = paid leave
     approvalPending: { type: Boolean, default: false }, // late beyond allowance, awaiting HR/Admin resolution via LateApproval
+    statusLocked: { type: Boolean, default: false }, // HR chose this status by hand: the auto-mark job must not change it
     markedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     verifyMode: {
       type: String,

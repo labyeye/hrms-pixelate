@@ -360,15 +360,15 @@ export default function AttendanceSettingsScreen() {
               <View style={{ flex: 1 }}>
                 {numField(
                   'halfDayThresholdMinutes',
-                  'Half Day If Late By',
+                  'Needs Approval If Late By',
                   undefined,
                   'min',
                 )}
               </View>
             </View>
             <Text style={styles.hint}>
-              Late after the grace period; half-day (50% pay) when later than
-              the half-day limit.
+              Late after the grace period. Later than the approval limit, the
+              day stays pending until Super Admin or HR sets the status.
             </Text>
 
             <View style={[styles.field, styles.fieldBorder]}>

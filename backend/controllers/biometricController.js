@@ -24,6 +24,7 @@ const sendPushToEmployee = (employee, p) =>
     data: { screen: "Attendance" },
   });
 const { getEffectiveCheckOut } = require("../utils/shiftUtils");
+const { statusForCheckIn } = require("./attendanceController");
 
 function buildSetUserCmd(employee) {
   const uid = employee.biometricUserId;
@@ -423,7 +424,10 @@ const recordBiometric = asyncHandler(async (req, res) => {
     attendanceUpdate.notes = `Holiday: ${holiday.name}`;
   } else if (logType === "check_in") {
     attendanceUpdate.checkIn = now;
-    attendanceUpdate.status = now.getHours() >= 10 ? "late" : "present";
+    Object.assign(
+      attendanceUpdate,
+      await statusForCheckIn(employee._id, device.company, today, now),
+    );
   } else {
     const existing = await Attendance.findOne({
       employee: employee._id,
@@ -1009,7 +1013,10 @@ const faceAttendance = asyncHandler(async (req, res) => {
   };
   if (logType === "check_in") {
     attendanceUpdate.checkIn = now;
-    attendanceUpdate.status = now.getHours() >= 10 ? "late" : "present";
+    Object.assign(
+      attendanceUpdate,
+      await statusForCheckIn(bestMatch._id, bestMatch.company, today, now),
+    );
   } else {
     const existing = await Attendance.findOne({
       employee: bestMatch._id,

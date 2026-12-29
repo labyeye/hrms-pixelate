@@ -145,83 +145,95 @@ async function calcEarlyLeaving(emp, checkOutISO, companyId) {
   return earlyMs > graceMinutes * 60000;
 }
 
-async function resolveStatus(employeeId, checkIn, requestedStatus, companyId) {
-  // Only auto-promote present → late; never override an explicit absent/leave/etc.
-  if (!checkIn || requestedStatus !== "present") return requestedStatus;
+// Minutes from midnight (IST) at which this employee's day starts: own custom shift, then the assigned shift, then the
+// company's Attendance Settings (the same order payroll uses). null = nothing configured, so nobody can be late.
+async function shiftStartMinutes(emp, companyId) {
+  const start =
+    emp.isCustomShift && emp.customShift?.startTime
+      ? emp.customShift.startTime
+      : emp.shift
+        ? (await Shift.findById(emp.shift).select("startTime"))?.startTime
+        : null;
+  if (start) {
+    const [h, m] = start.split(":").map(Number);
+    return h * 60 + m;
+  }
+  const rule = await DeductionRule.findOne({
+    company: companyId || emp.company,
+  }).select("shiftStartHour shiftStartMinute");
+  return rule ? (rule.shiftStartHour ?? 9) * 60 + (rule.shiftStartMinute ?? 0) : null;
+}
 
+// Minutes the check-in was past shift start (negative/0 if on time or no shift).
+async function computeMinutesLate(employeeId, checkIn, companyId) {
   const emp = await Employee.findById(employeeId).select(
     "shift isCustomShift customShift company",
   );
-  if (!emp) return requestedStatus;
-
-  const shift =
-    emp.isCustomShift && emp.customShift?.startTime
-      ? emp.customShift
-      : emp.shift
-        ? await Shift.findById(emp.shift).select("startTime")
-        : null;
-  if (!shift?.startTime) return requestedStatus;
-
-  const [shiftH, shiftM] = shift.startTime.split(":").map(Number);
-  const shiftStartMinutes = shiftH * 60 + shiftM;
-
-  // Convert stored UTC time → IST to compare against shift start (which is local IST)
-  const checkInIST = new Date(new Date(checkIn).getTime() + IST_OFFSET_MS);
-  const checkInMinutes =
-    checkInIST.getUTCHours() * 60 + checkInIST.getUTCMinutes();
-
-  const graceMinutes = await getGraceMinutes(companyId || emp.company);
-  return checkInMinutes > shiftStartMinutes + graceMinutes
-    ? "late"
-    : requestedStatus;
+  const start = emp ? await shiftStartMinutes(emp, companyId) : null;
+  if (start === null) return 0;
+  const ist = new Date(new Date(checkIn).getTime() + IST_OFFSET_MS);
+  return ist.getUTCHours() * 60 + ist.getUTCMinutes() - start;
 }
 
-// Minutes the check-in was past shift start (negative/0 if on time). Duplicates
-// part of resolveStatus's math but returns a number instead of a status string.
-async function computeMinutesLate(employeeId, checkIn) {
-  const emp = await Employee.findById(employeeId).select(
-    "shift isCustomShift customShift",
-  );
-  if (!emp) return 0;
-  const shift =
-    emp.isCustomShift && emp.customShift?.startTime
-      ? emp.customShift
-      : emp.shift
-        ? await Shift.findById(emp.shift).select("startTime")
-        : null;
-  if (!shift?.startTime) return 0;
-  const [shiftH, shiftM] = shift.startTime.split(":").map(Number);
-  const shiftStartMinutes = shiftH * 60 + shiftM;
-  const checkInIST = new Date(new Date(checkIn).getTime() + IST_OFFSET_MS);
-  const checkInMinutes =
-    checkInIST.getUTCHours() * 60 + checkInIST.getUTCMinutes();
-  return checkInMinutes - shiftStartMinutes;
+async function resolveStatus(employeeId, checkIn, requestedStatus, companyId) {
+  // Only auto-promote present → late; never override an explicit absent/leave/etc.
+  if (!checkIn || requestedStatus !== "present") return requestedStatus;
+  const emp = companyId
+    ? { company: companyId }
+    : await Employee.findById(employeeId).select("company");
+  if (!emp) return requestedStatus;
+  const [minutesLate, graceMinutes] = await Promise.all([
+    computeMinutesLate(employeeId, checkIn, emp.company),
+    getGraceMinutes(emp.company),
+  ]);
+  return minutesLate > graceMinutes ? "late" : requestedStatus;
 }
 
 // Called when an employee checks in late (beyond the company's grace period).
 // If they still have late allowance left this month, consume it silently
-// (no deduction). Otherwise, park the record in the HR/Admin approval queue
+// (no deduction). Otherwise, or when they are later than the company's limit
+// (halfDayThresholdMinutes), park the record in the HR/Admin approval queue
 // instead of finalizing it as "late".
 async function handleLateAllowance(employeeId, companyId, date, checkIn) {
-  const balance = await AttendanceBalance.getOrCreateCurrentMonth(
-    employeeId,
-    companyId,
-  );
-  if (balance.lateUsed < balance.lateAllowed) {
-    balance.lateUsed += 1;
-    await balance.save();
-    return false;
+  const [minutesLate, rule] = await Promise.all([
+    computeMinutesLate(employeeId, checkIn, companyId),
+    DeductionRule.findOne({ company: companyId }).select("halfDayThresholdMinutes"),
+  ]);
+  if (minutesLate <= (rule?.halfDayThresholdMinutes ?? 120)) {
+    const balance = await AttendanceBalance.getOrCreateCurrentMonth(
+      employeeId,
+      companyId,
+    );
+    if (balance.lateUsed < balance.lateAllowed) {
+      balance.lateUsed += 1;
+      await balance.save();
+      return false;
+    }
   }
-  const minutesLate = await computeMinutesLate(employeeId, checkIn);
-  await LateApproval.create({
-    employee: employeeId,
-    company: companyId,
-    date,
-    checkInTime: checkIn,
-    minutesLate,
-  });
+  // Upsert: a device can resend an earlier punch for the same day.
+  await LateApproval.findOneAndUpdate(
+    { employee: employeeId, company: companyId, date, status: "pending" },
+    { $set: { checkInTime: checkIn, minutesLate } },
+    { upsert: true },
+  );
   return true;
 }
+
+// The one late rule for every punch source (device, face, app, kiosk).
+async function statusForCheckIn(employeeId, companyId, date, checkIn) {
+  const status = await resolveStatus(employeeId, checkIn, "present", companyId);
+  const approvalPending =
+    status === "late" &&
+    (await handleLateAllowance(employeeId, companyId, date, checkIn));
+  return { status, approvalPending };
+}
+
+// HR settled a pending day by editing the attendance itself: take it out of the approval queue too.
+const closePendingApproval = (employeeId, date, status, userId) =>
+  LateApproval.updateMany(
+    { employee: employeeId, date, status: "pending" },
+    { $set: { status: "approved", resolvedStatus: status, resolvedBy: userId, resolvedAt: new Date() } },
+  );
 
 const getAttendance = asyncHandler(async (req, res) => {
   // Month view is bounded by employees × days in month, not user input — cap high
@@ -1289,7 +1301,13 @@ const updateAttendance = asyncHandler(async (req, res) => {
   // If status is "present" (or not sent), auto-resolve based on updated checkIn
   // so that a late punch correctly becomes "late".
   const explicitNonPresent = status !== undefined && status !== "present";
-  if (explicitNonPresent) {
+  // "Present" is also honoured for a late day when HR is settling a pending approval, or already did.
+  const settled =
+    status !== undefined &&
+    (record.approvalPending
+      ? status !== before.status
+      : record.statusLocked && status === before.status);
+  if (explicitNonPresent || settled) {
     record.status = status;
   } else if (record.checkIn) {
     record.status = await resolveStatus(
@@ -1321,8 +1339,15 @@ const updateAttendance = asyncHandler(async (req, res) => {
     record.overtime = parseFloat(overtime) || 0;
   }
 
+  if (status !== undefined && status !== before.status) record.statusLocked = true;
+  const settlesApproval =
+    record.approvalPending && record.status !== before.status;
+  if (settlesApproval) record.approvalPending = false;
+
   record.markedBy = req.user._id;
   await record.save();
+  if (settlesApproval)
+    await closePendingApproval(record.employee._id, record.date, record.status, req.user._id);
 
   await record.populate({
     path: "employee",
@@ -1503,12 +1528,17 @@ const bulkUpdateAttendance = asyncHandler(async (req, res) => {
       if (base && newOut <= base) newOut = at(checkOut, 1);
     }
 
-    const finalStatus = await resolveStatus(emp._id, newIn, wanted, req.user.company);
+    const settles = !!status && !!existing?.approvalPending && status !== existing.status;
+    const finalStatus = settles
+      ? status
+      : await resolveStatus(emp._id, newIn, wanted, req.user.company);
     let approvalPending = existing?.approvalPending || false;
     if (finalStatus === "late" && existing?.status !== "late" && newIn) {
       approvalPending = await handleLateAllowance(emp._id, req.user.company, d, newIn);
     }
-    if (finalStatus !== "late") approvalPending = false;
+    if (finalStatus !== "late" || settles) approvalPending = false;
+    if (existing?.approvalPending && !approvalPending)
+      await closePendingApproval(emp._id, d, finalStatus, req.user._id);
 
     let workHours = 0,
       autoOT = 0,
@@ -1531,6 +1561,7 @@ const bulkUpdateAttendance = asyncHandler(async (req, res) => {
         overtime: autoOT,
         earlyLeaving,
         approvalPending,
+        ...(status && status !== existing?.status ? { statusLocked: true } : {}),
         verifyMode: existing?.verifyMode || "manual",
         ...(notes ? { notes } : {}),
         markedBy: req.user._id,
@@ -1695,4 +1726,9 @@ module.exports = {
   getDailySummary,
   getTimingInsights,
   handleLateAllowance,
+  statusForCheckIn,
+  resolveStatus,
+  closePendingApproval,
+  shiftStartMinutes,
+  computeMinutesLate,
 };

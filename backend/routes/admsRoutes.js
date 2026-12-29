@@ -4,11 +4,12 @@ const Employee = require("../models/Employee");
 const Attendance = require("../models/Attendance");
 const BiometricDevice = require("../models/BiometricDevice");
 const BiometricCommand = require("../models/BiometricCommand");
-const Shift = require("../models/Shift");
 const User = require("../models/User");
-const DeductionRule = require("../models/DeductionRule");
 const { getEffectiveCheckOut } = require("../utils/shiftUtils");
-const { handleLateAllowance } = require("../controllers/attendanceController");
+const {
+  statusForCheckIn,
+  closePendingApproval,
+} = require("../controllers/attendanceController");
 const {
   sendCheckIn,
   sendCheckInHR,
@@ -37,29 +38,6 @@ function logDevice(req, entry) {
 }
 // A healthy device polls /getrequest every ~10-30s; only record an idle poll once per 15 min per device.
 const lastIdlePoll = new Map();
-
-async function resolveAttendanceStatus(employee, checkIn) {
-  if (!checkIn) return "present";
-  const shiftId = employee.shift;
-  if (!shiftId) return "present";
-  const shift = await Shift.findById(shiftId).select("startTime");
-  if (!shift?.startTime) return "present";
-  const [h, m] = shift.startTime.split(":").map(Number);
-  const shiftStartMins = h * 60 + m;
-  const ist = new Date(new Date(checkIn).getTime() + IST_OFFSET_MS);
-  const checkInMins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
-  const minutesLate = checkInMins - shiftStartMins;
-
-  const rule = await DeductionRule.findOne({
-    company: employee.company,
-  }).select("lateThresholdMinutes halfDayThresholdMinutes");
-  const graceMinutes = rule?.lateThresholdMinutes ?? 15;
-  const halfDayMinutes = rule?.halfDayThresholdMinutes ?? 120;
-
-  if (minutesLate > halfDayMinutes) return "half_day";
-  if (minutesLate > graceMinutes) return "late";
-  return "present";
-}
 
 function pad(n) {
   return String(n).padStart(2, "0");
@@ -232,34 +210,38 @@ async function processLog(
     `[ADMS] Punch: emp=${employee.firstName} ${employee.lastName} uid=${userId} time=${punchTime.toISOString()} punchState=${punchState}`,
   );
 
-  const existing = await Attendance.findOne({
+  // App, kiosk and manual rows are stored at IST midnight, device rows at UTC midnight. Look at the whole day, or a
+  // check-out here would miss the check-in made there. A row that already has a check-in wins.
+  const dayRows = await Attendance.find({
     employee: employee._id,
-    date: dayStart,
+    date: {
+      $gte: new Date(dayStart.getTime() - 12 * 3600000),
+      $lt: new Date(dayStart.getTime() + 12 * 3600000),
+    },
   });
+  const existing = dayRows.find((r) => r.checkIn) || dayRows[0];
 
   const verifyMode = mapVerifyMode(verifyType);
   const loc = locationName || "Office";
 
   if (!existing) {
-    const status = await resolveAttendanceStatus(employee, punchTime);
+    const { status, approvalPending } = await statusForCheckIn(
+      employee._id,
+      employee.company,
+      dayStart,
+      punchTime,
+    );
     await Attendance.create({
       employee: employee._id,
       date: dayStart,
       status,
+      approvalPending,
       checkIn: punchTime,
       verifyMode,
     });
     console.log(
       `[ADMS] Created attendance checkIn=${punchTime.toISOString()} status=${status} verifyMode=${verifyMode} for ${employee.firstName}`,
     );
-    if (status === "late") {
-      await handleLateAllowance(
-        employee._id,
-        employee.company,
-        dayStart,
-        punchTime,
-      );
-    }
     await notifyCheckIn(employee, loc, punchTime, companyId);
     return;
   }
@@ -277,15 +259,17 @@ async function processLog(
   if (!existing.checkIn || punchTime < existing.checkIn) {
     upd.checkIn = punchTime;
     upd.verifyMode = verifyMode;
-    upd.status = await resolveAttendanceStatus(employee, punchTime);
-    if (upd.status === "late") {
-      await handleLateAllowance(
+    Object.assign(
+      upd,
+      await statusForCheckIn(
         employee._id,
         employee.company,
-        dayStart,
+        existing.date,
         punchTime,
-      );
-    }
+      ),
+    );
+    if (existing.approvalPending && !upd.approvalPending)
+      await closePendingApproval(employee._id, existing.date, upd.status);
     logType = "check_in";
   } else if (punchTime > existing.checkIn) {
     upd.checkOut = await getEffectiveCheckOut(

@@ -233,6 +233,7 @@ app.use(
   require("./routes/attendanceCorrectionRoutes"),
 );
 app.use("/api/trash", require("./routes/trashRoutes"));
+app.use("/api/nesto", require("./routes/nestoRoutes")); // read-only data for the Nesto assistant; off until NESTO_URL is set
 
 app.get("/api/health", (req, res) =>
   res.json({ status: "ok", service: "HRMS API" }),

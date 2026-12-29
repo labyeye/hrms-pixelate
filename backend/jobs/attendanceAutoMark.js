@@ -5,6 +5,7 @@ const Shift = require("../models/Shift");
 const Leave = require("../models/Leave");
 const DeductionRule = require("../models/DeductionRule");
 const { holidayResolver } = require("../controllers/holidayController");
+const { resolveStatus } = require("../controllers/attendanceController");
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -32,20 +33,14 @@ function shiftStartMinutes(shift) {
   return h * 60 + m;
 }
 
-// Get check-in time as minutes from midnight (IST)
-function checkInMinutes(checkInDate) {
-  const ist = new Date(checkInDate.getTime() + IST_OFFSET_MS);
-  return ist.getUTCHours() * 60 + ist.getUTCMinutes();
-}
+const NO_CHECKOUT = /( · )?No check-out - auto-marked [a-z ]+/;
 
-async function processDate(targetDate, istMinutesNow, onlyCompany) {
-  const istNow = nowIST();
-  const todayMidnight = toISTMidnight(istNow);
-  const isToday = targetDate.getTime() === todayMidnight.getTime();
+// minutesNow counts from the start of targetDate, so yesterday is 1440 + the time now.
+// punchesOnly: only days with a punch, never adds an absent row (used by scripts/recheck-attendance.js).
+async function processDate(targetDate, minutesNow, onlyCompany, punchesOnly) {
 
   const employees = await Employee.find({
     ...(onlyCompany ? { company: onlyCompany } : {}),
-    $or: [{ shift: { $exists: true, $ne: null } }, { isCustomShift: true }],
     $and: [
       {
         $or: [
@@ -87,9 +82,15 @@ async function processDate(targetDate, istMinutesNow, onlyCompany) {
 
     // Company rule for "checked in but never checked out" (default: half day, as before).
     const rule = await DeductionRule.findOne({ company: companyId })
-      .select("missingCheckoutAction")
+      .select("missingCheckoutAction shiftStartHour shiftStartMinute shiftEndHour shiftEndMinute")
       .lean();
     const missingCheckoutAction = rule?.missingCheckoutAction ?? "half_day";
+
+    // Staff without a shift follow the company's Attendance Settings, for days they punched. They are never marked absent.
+    const companyShift = rule && {
+      startTime: `${rule.shiftStartHour ?? 9}:${rule.shiftStartMinute ?? 0}`,
+      endTime: `${rule.shiftEndHour ?? 18}:${rule.shiftEndMinute ?? 0}`,
+    };
 
     // Two queries for the whole company instead of one or two per employee.
     const ids = companyEmps.map((e) => e._id);
@@ -112,13 +113,12 @@ async function processDate(targetDate, istMinutesNow, onlyCompany) {
         .lean(),
     ]);
     const attByEmp = new Map();
-    // ponytail: rows in the other date format are only skipped, so half-day/OT rules still don't run on them.
-    // Unify the stored date across all writers before enabling those (it changes payroll).
-    const otherFormat = new Set();
+    // Two rows for one day are possible in old data: the one with a punch is the real one.
+    const isOther = (a) => a.date.getTime() !== targetDate.getTime();
     for (const a of dayRows) {
-      if (a.date.getTime() === targetDate.getTime())
+      const seen = attByEmp.get(String(a.employee));
+      if (!seen || (!seen.checkIn && (a.checkIn || isOther(a))))
         attByEmp.set(String(a.employee), a);
-      else otherFormat.add(String(a.employee));
     }
     const leaveByEmp = new Map();
     for (const l of leaveRows)
@@ -141,17 +141,19 @@ async function processDate(targetDate, istMinutesNow, onlyCompany) {
         if (targetDate.getTime() > ed.getTime()) continue;
       }
 
-      const shift =
+      const ownShift =
         emp.isCustomShift &&
         emp.customShift?.startTime &&
         emp.customShift?.endTime
           ? emp.customShift
           : shiftMap[emp.shift?.toString()];
+      const shift = ownShift || companyShift;
       if (!shift) continue;
 
       const startMins = shiftStartMinutes(shift);
       const endMins = shiftEndMinutes(shift);
-      const cutoffMins = endMins + 60; // 1 hour after shift end
+      const overnight = endMins <= startMins ? 1440 : 0; // a night shift ends the next day
+      const cutoffMins = endMins + overnight + 60; // 1 hour after shift end
 
       // For custom schedule employees: only process on their selected working days
       if (emp.workScheduleType === "custom") {
@@ -168,11 +170,14 @@ async function processDate(targetDate, istMinutesNow, onlyCompany) {
         if (days === 6 && targetDayOfWeek === 0) continue;
       }
 
-      // For today: skip if we haven't reached 1 hour past shift end yet
-      if (isToday && istMinutesNow < cutoffMins) continue;
+      // Skip if we haven't reached 1 hour past shift end yet
+      if (minutesNow < cutoffMins) continue;
 
-      if (otherFormat.has(String(emp._id))) continue;
       const existing = attByEmp.get(String(emp._id)) || null;
+      if (existing?.statusLocked || existing?.approvalPending) continue; // HR decides these days
+      if ((punchesOnly || !ownShift) && !existing?.checkIn) continue;
+      // A manual row without punch times (stored at IST midnight) is HR's word, not a missing check-in.
+      if (existing && !existing.checkIn && isOther(existing)) continue;
 
       // ── Case 1: No check-in at all → check leave, then mark Absent ────────
       if (!existing || !existing.checkIn) {
@@ -220,13 +225,9 @@ async function processDate(targetDate, istMinutesNow, onlyCompany) {
 
       // ── Case 2: Has check-in but no check-out ───────────────────────────
       if (existing.checkIn && !existing.checkOut) {
-        // If overtime is enabled for this employee, skip — they may be working late
-        if (emp.otEnabled) {
-          console.log(
-            `[AutoMark] Skipping no-checkout for ${emp._id}: OT enabled`,
-          );
+        // Overtime staff may be working late: wait until 6 AM the next day (or the normal cutoff if that is later).
+        if (emp.otEnabled && minutesNow < Math.max(cutoffMins, 1440 + 360))
           continue;
-        }
 
         // Optional company rule: "none" = leave the record exactly as it is.
         if (missingCheckoutAction === "none") continue;
@@ -251,26 +252,19 @@ async function processDate(targetDate, istMinutesNow, onlyCompany) {
       }
 
       // ── Case 3: Has both check-in and check-out ─────────────────────────
-      // If check-in was more than 2 hours late → half day
-      // Also auto-calculate OT hours if employee has OT enabled
+      // Auto-calculate OT hours if employee has OT enabled
       if (existing.checkIn && existing.checkOut) {
-        const cinMins = checkInMinutes(existing.checkIn);
-        const lateThreshold = startMins + 120; // 2 hours after shift start
         let changed = false;
 
-        if (
-          cinMins > lateThreshold &&
-          ["present", "late"].includes(existing.status)
-        ) {
-          existing.status = "half_day";
+        // The check-out came after this job had already marked the day: undo that.
+        if (NO_CHECKOUT.test(existing.notes || "")) {
+          existing.notes = existing.notes.replace(NO_CHECKOUT, "");
+          existing.status = await resolveStatus(emp._id, existing.checkIn, "present", companyId);
           changed = true;
-          console.log(
-            `[AutoMark] Marked half_day (late check-in): ${emp._id} for ${targetDate.toISOString().slice(0, 10)}`,
-          );
         }
 
         // Auto-calculate OT hours: checkout time beyond shift end
-        if (emp.otEnabled && shift.endTime) {
+        if (emp.otEnabled && shift.endTime && !isOther(existing)) {
           const endMins = shiftEndMinutes(shift);
           const coIST = new Date(existing.checkOut.getTime() + IST_OFFSET_MS);
           const coMins = coIST.getUTCHours() * 60 + coIST.getUTCMinutes();
@@ -306,7 +300,7 @@ async function runAutoMark(onlyCompany) {
   console.log(
     `[AutoMark] Processing yesterday: ${yesterdayDate.toISOString().slice(0, 10)}`,
   );
-  await processDate(yesterdayDate, 1440, onlyCompany);
+  await processDate(yesterdayDate, 1440 + istMinutes, onlyCompany);
 
   console.log(
     `[AutoMark] Processing today: ${todayDate.toISOString().slice(0, 10)}`,
@@ -329,4 +323,4 @@ function startAttendanceAutoMarkJob() {
   );
 }
 
-module.exports = { startAttendanceAutoMarkJob, runAutoMark };
+module.exports = { startAttendanceAutoMarkJob, runAutoMark, processDate };
