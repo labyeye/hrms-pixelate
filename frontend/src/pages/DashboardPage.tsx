@@ -38,7 +38,7 @@ import {
 import { StatCard } from "@/components/ui/StatCard";
 import { AnimatedNumber } from "@/components/motion/AnimatedNumber";
 import { FadeIn } from "@/components/motion/FadeIn";
-import nesthrlogo from "../../assets/nesthr.png";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 function KpiCard({
   title,
   value,
@@ -136,9 +136,7 @@ export default function DashboardPage() {
   if (loading || !data) {
     return (
       <AppLayout title="Dashboard">
-        <div className="flex h-[80vh] items-center justify-center">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton variant="dashboard" rows={3} />
       </AppLayout>
     );
   }

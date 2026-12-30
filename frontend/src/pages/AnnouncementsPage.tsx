@@ -26,6 +26,7 @@ import {
   ShieldCheck,
   Eye,
 } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const ADMIN_ROLES = ["super_admin", "hr_manager", "hr_executive"];
 
@@ -370,9 +371,7 @@ export default function AnnouncementsPage() {
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center h-64 text-muted-foreground font-medium">
-          Loading...
-        </div>
+        <ContentSkeleton />
       ) : filtered.length === 0 ? (
         <div className="border-2 border-black bg-white p-12 flex flex-col items-center justify-center">
           <Megaphone className="w-12 h-12 text-muted-foreground/30 mb-3" />

@@ -9,11 +9,12 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-import { Award, ArrowUpRight, ArrowDownRight, Loader2 } from "lucide-react";
+import { Award, ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { promotionAPI } from "@/services/api";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { AnimatedNumber } from "@/components/motion/AnimatedNumber";
 import { NbTooltip } from "@/components/ui/ChartCard";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 type Rev = {
   _id: string;
@@ -56,9 +57,7 @@ export function GrowthPane() {
 
   if (loading)
     return (
-      <div className="flex items-center justify-center h-40">
-        <Loader2 className="w-5 h-5 animate-spin" />
-      </div>
+      <ContentSkeleton variant="dashboard" rows={3} />
     );
   if (error || !data)
     return (

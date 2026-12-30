@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { DocumentsTabPane } from "@/components/ess/DocumentsTabPane";
 import { AssetsTabPane } from "@/components/ess/AssetsTabPane";
@@ -53,6 +52,7 @@ import {
   Megaphone,
   UserCheck,
 } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface AttendanceStats {
   presentDays: number;
@@ -465,9 +465,7 @@ export default function EmployeeDashboard() {
   if (loading) {
     return (
       <AppLayout title="My Profile">
-        <div className="flex h-[80vh] items-center justify-center">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton variant="dashboard" rows={3} />
       </AppLayout>
     );
   }

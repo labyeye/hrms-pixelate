@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { AnimatedValue } from "@/components/ui/AnimatedValue";
-import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
 import {
   attendanceAPI,
@@ -64,6 +63,7 @@ import {
   X,
 } from "lucide-react";
 import FaceKioskModal from "@/components/attendance/FaceKioskModal";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const DAY_ABBR = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -1651,9 +1651,7 @@ export default function AttendancePage() {
 
       {}
       {loading ? (
-        <div className="flex items-center justify-center h-48">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton />
       ) : displayedRecords.length === 0 ? (
         <div className="border-2 bg-white p-12 flex flex-col items-center justify-center">
           <Clock className="w-12 h-12 text-muted-foreground/30 mb-3" />

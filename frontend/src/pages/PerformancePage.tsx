@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { performanceAPI, employeeAPI } from "@/services/api";
 import { PerformanceReview, Employee } from "@/types/hrms";
@@ -25,6 +24,7 @@ import {
 } from "@/components/performance/LiveMetricsTable";
 import { Link } from "react-router-dom";
 import { PerformanceOverview } from "@/components/performance/PerformanceOverview";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const STATUS_COLORS: Record<string, string> = {
   draft: "bg-gray-100 text-gray-500 border-gray-300 px-2 py-0.5",
@@ -171,7 +171,7 @@ export default function PerformancePage() {
           </div>
 
           {liveLoading ? (
-            <p className="text-xs text-muted-foreground">Loading…</p>
+            <ContentSkeleton rows={3} />
           ) : isEmployee ? (
             liveMetrics && !Array.isArray(liveMetrics) ? (
               <div className="flex flex-wrap items-center gap-4">
@@ -243,9 +243,7 @@ export default function PerformancePage() {
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center h-48">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton variant="dashboard" rows={3} />
       ) : reviews.length === 0 ? (
         <div className="border-2 bg-white p-12 flex flex-col items-center justify-center">
           <TrendingUp className="w-12 h-12 text-muted-foreground/30 mb-3" />

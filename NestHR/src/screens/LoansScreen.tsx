@@ -49,6 +49,7 @@ import HeaderIconBtn from '../components/common/HeaderIconBtn';
 import SearchModal from '../components/common/SearchModal';
 import FilterSortModal from '../components/common/FilterSortModal';
 import DashStatCard, { dashStatRow } from '../components/common/DashStatCard';
+import Skeleton from '../components/Skeleton';
 
 const STATUS_CONFIG: Record<string, { color: string; bg: string; icon: any }> =
   {
@@ -485,9 +486,7 @@ export default function LoansScreen() {
       />
 
       {loading ? (
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-grid-2' : 'mobile-list'}
@@ -955,7 +954,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   activeBannerText: { fontSize: 13, fontWeight: '400', color: C.primary },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
   emptyText: { fontSize: 14, fontWeight: '400', color: C.textMuted },
   colWrapper: { gap: 12 },

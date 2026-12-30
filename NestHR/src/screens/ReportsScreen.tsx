@@ -55,6 +55,7 @@ import { API_BASE_URL } from '../config/env';
 import { C, useResponsive, tabletContainerStyle } from '../theme';
 import { CENTER } from '../components/common/centerModal';
 import AnalyticsView from '../components/reports/AnalyticsView';
+import Skeleton from '../components/Skeleton';
 
 const { width: SW } = Dimensions.get('window');
 const MONTHS = [
@@ -1777,10 +1778,7 @@ function ReportModal({
                     />
                   </View>
                   {empLoading ? (
-                    <ActivityIndicator
-                      color={C.primary}
-                      style={{ marginVertical: 12 }}
-                    />
+                    <Skeleton rows={3} flat />
                   ) : (
                     <ScrollView
                       style={{ maxHeight: 200 }}

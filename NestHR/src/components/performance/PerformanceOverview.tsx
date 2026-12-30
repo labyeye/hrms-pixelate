@@ -5,7 +5,6 @@ import {
   ScrollView,
   Image,
   TouchableOpacity,
-  ActivityIndicator,
   StyleSheet,
 } from 'react-native';
 import { BarChart, PieChart } from 'react-native-gifted-charts';
@@ -23,6 +22,7 @@ import { performanceAPI } from '../../api/api';
 import { C } from '../../theme';
 import StatTile, { tileGrid } from '../common/StatTile';
 import ExportButton from '../common/ExportButton';
+import Skeleton from '../Skeleton';
 
 const MONTHS = [
   'January',
@@ -123,7 +123,7 @@ export default function PerformanceOverview() {
       </View>
 
       {loading ? (
-        <ActivityIndicator color={C.primary} style={{ paddingVertical: 30 }} />
+        <Skeleton rows={3} flat />
       ) : (
         <>
           <View style={tileGrid}>

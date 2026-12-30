@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { biometricAPI, employeeAPI } from "@/services/api";
 import { useToast } from "@/hooks/use-toast";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -15,6 +14,7 @@ import {
   Cpu,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface Employee {
   _id: string;
@@ -188,9 +188,7 @@ export default function NfcManagerPage() {
         </div>
 
         {loading ? (
-          <div className="flex justify-center py-20">
-            <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-          </div>
+          <ContentSkeleton />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
             {}

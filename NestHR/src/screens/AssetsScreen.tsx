@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   Alert,
   RefreshControl,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -23,6 +22,7 @@ import {
 import { assetAPI } from '../api/api';
 import SlideInCard from '../components/motion/SlideInCard';
 import { C, useResponsive } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 const STATUS_CONFIG: Record<
   string,
@@ -201,9 +201,7 @@ export default function AssetsScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : assets.length === 0 ? (
         <View style={styles.center}>
           <Cpu size={48} color="#D1D5DB" />

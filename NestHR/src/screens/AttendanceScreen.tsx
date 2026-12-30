@@ -79,6 +79,7 @@ import SearchModal from '../components/common/SearchModal';
 import FilterSortModal from '../components/common/FilterSortModal';
 import DashStatCard, { dashStatRow } from '../components/common/DashStatCard';
 import { TimePickerField } from '../components/common/DatePickerField';
+import Skeleton from '../components/Skeleton';
 
 // Icon-only attendance table: fixed widths for the narrow columns, the employee column takes the rest.
 const T_ATT_PHONE = {
@@ -1003,9 +1004,7 @@ export default function AttendanceScreen({ navigation }: any) {
       )}
 
       {loading ? (
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-table' : 'mobile-table'}
@@ -2264,7 +2263,6 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     marginBottom: 4,
   },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
   emptyText: { fontSize: 14, fontWeight: '400', color: C.textMuted },
   colWrapper: { gap: 12 },

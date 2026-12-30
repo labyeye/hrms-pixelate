@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { loanAPI } from "@/services/api";
 import { useToast } from "@/hooks/use-toast";
@@ -15,6 +14,7 @@ import {
   IndianRupee,
 } from "lucide-react";
 import { StatCard } from "@/components/ui/StatCard";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface Loan {
   _id: string;
@@ -200,9 +200,7 @@ export default function MyLoansPage() {
         </div>
 
         {loading ? (
-          <div className="flex justify-center py-20">
-            <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-          </div>
+          <ContentSkeleton />
         ) : loans.length === 0 ? (
           <div className="border-2 border-black bg-white p-12 text-center">
             <Banknote className="w-10 h-10 text-gray-300 mx-auto mb-3" />

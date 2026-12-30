@@ -1,6 +1,5 @@
 import { writePrintDocument } from "@/lib/printWindow";
 import { useState, useEffect, useCallback } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { buildReportHTML } from "@/lib/reportPrintHTML";
 import { employeeAPI, attendanceAPI, payrollAPI } from "@/services/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -16,6 +15,7 @@ import {
   Sun,
 } from "lucide-react";
 import { StatCard } from "@/components/ui/StatCard";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const MONTHS = [
   "January",
@@ -312,9 +312,7 @@ export default function EmployeeReportPage() {
 
         {}
         {loading ? (
-          <div className="flex justify-center py-16">
-            <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-          </div>
+          <ContentSkeleton variant="dashboard" rows={3} />
         ) : records.length === 0 ? (
           <div className="border-2 border-black bg-white p-12 text-center">
             <BarChart2 className="w-10 h-10 text-gray-300 mx-auto mb-3" />

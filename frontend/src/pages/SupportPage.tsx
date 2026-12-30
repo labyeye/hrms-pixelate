@@ -34,6 +34,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const ISSUE_TYPES = [
   { value: "attendance", label: "Attendance" },
@@ -366,9 +367,7 @@ export default function SupportPage() {
 
         {/* Ticket list */}
         {loading ? (
-          <div className="text-center py-12 text-muted-foreground">
-            Loading tickets...
-          </div>
+          <ContentSkeleton />
         ) : tickets.length === 0 ? (
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-16">

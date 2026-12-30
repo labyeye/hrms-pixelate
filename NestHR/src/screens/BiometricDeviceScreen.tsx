@@ -44,6 +44,7 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { biometricAPI, employeeAPI } from '../api/api';
 import { C } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 interface Location {
   _id: string;
@@ -465,9 +466,7 @@ export default function BiometricDeviceScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       </SafeAreaView>
     );
   }
@@ -769,10 +768,7 @@ export default function BiometricDeviceScreen() {
             ))}
           </ScrollView>
           {devLogsLoading ? (
-            <ActivityIndicator
-              color={C.primary}
-              style={{ paddingVertical: 30 }}
-            />
+            <Skeleton rows={3} flat />
           ) : devLogs.length === 0 ? (
             <View style={styles.empty}>
               <Radio size={32} color="#D1D5DB" />
@@ -1030,9 +1026,7 @@ export default function BiometricDeviceScreen() {
                 </View>
 
                 {admsEmpLoading ? (
-                  <View style={{ padding: 32, alignItems: 'center' }}>
-                    <ActivityIndicator size="large" color={C.primary} />
-                  </View>
+                  <Skeleton />
                 ) : admsEmployees.length === 0 ? (
                   <Text style={[admsS.hint, { padding: 16 }]}>
                     No employees found.
@@ -1259,9 +1253,7 @@ export default function BiometricDeviceScreen() {
                   </TouchableOpacity>
                 </View>
                 {cmdLoading ? (
-                  <View style={{ padding: 24, alignItems: 'center' }}>
-                    <ActivityIndicator color={C.primary} />
-                  </View>
+                  <Skeleton />
                 ) : commands.length === 0 ? (
                   <Text style={[admsS.hint, { padding: 16 }]}>
                     No commands — sync an employee to create one.
@@ -1535,7 +1527,6 @@ const styles = StyleSheet.create({
     padding: 6,
   },
   safe: { flex: 1, backgroundColor: '#F8F9FA' },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

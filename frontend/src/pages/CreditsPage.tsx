@@ -9,6 +9,7 @@ import { Coins, Gift, MessageCircle, Plus, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 import { payWithCashfree } from "@/lib/cashfree";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const FILTERS = [
   { key: "", label: "All" },
@@ -58,6 +59,7 @@ export default function CreditsPage() {
   const [filter, setFilter] = useState("");
   const [topups, setTopups] = useState<any[]>([]);
   const [paying, setPaying] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const canManage = user?.role === "super_admin" || user?.role === "hr_manager";
 
   const loadLedger = useCallback(async (p: number, f: string) => {
@@ -67,6 +69,7 @@ export default function CreditsPage() {
       setTotal(res.total);
       setPage(p);
     } catch {}
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -284,7 +287,7 @@ export default function CreditsPage() {
                           colSpan={4}
                           className="px-3 py-8 text-center text-gray-500 font-medium"
                         >
-                          Nothing here yet
+                          {loading ? <ContentSkeleton rows={3} /> : "Nothing here yet"}
                         </td>
                       </tr>
                     )}

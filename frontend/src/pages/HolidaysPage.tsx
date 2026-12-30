@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { holidayAPI, departmentAPI, employeeAPI } from "@/services/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -25,6 +24,7 @@ import {
   ChevronRight,
   CalendarClock,
 } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface Holiday {
   _id: string;
@@ -419,9 +419,7 @@ export default function HolidaysPage() {
         </div>
 
         {loading && holidays.length === 0 ? (
-          <div className="flex justify-center py-16">
-            <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-          </div>
+          <ContentSkeleton />
         ) : (
           <div className="border-2 border-black bg-white">
             <div className="flex items-center justify-between px-4 py-3 border-b-2 border-black bg-[#024BAB]/5">

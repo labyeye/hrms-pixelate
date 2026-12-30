@@ -1,6 +1,5 @@
 import { writePrintDocument } from "@/lib/printWindow";
 import { useState, useEffect, useMemo } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { buildReportHTML, ReportCompany } from "@/lib/reportPrintHTML";
 import { buildDetailedAttendanceHTML, buildMobileAttendanceHTML, fmtPunchDate, fmtPunchTime, MobilePunch } from "@/lib/mobileAttendancePrint";
@@ -51,6 +50,7 @@ import {
   Building2,
   X,
 } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const MONTHS = [
   "Jan",
@@ -536,9 +536,7 @@ function EmptyState({ msg }: { msg: string }) {
 
 function LoadingState() {
   return (
-    <div className="flex justify-center py-16">
-      <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-    </div>
+    <ContentSkeleton variant="dashboard" rows={3} />
   );
 }
 
@@ -4306,9 +4304,7 @@ function AnalyticsTab({
 
   if (loading)
     return (
-      <div className="flex justify-center py-20">
-        <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-      </div>
+      <ContentSkeleton variant="dashboard" rows={3} />
     );
 
   return (

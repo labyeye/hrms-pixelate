@@ -29,6 +29,7 @@ import { biometricAPI, employeeAPI } from '../api/api';
 import HeaderIconBtn from '../components/common/HeaderIconBtn';
 import SearchModal from '../components/common/SearchModal';
 import { C } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 interface Employee {
   _id: string;
@@ -206,9 +207,7 @@ export default function NfcManagerScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       </SafeAreaView>
     );
   }
@@ -505,7 +504,6 @@ export default function NfcManagerScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8F9FA' },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

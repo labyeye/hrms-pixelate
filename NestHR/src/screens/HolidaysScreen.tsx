@@ -36,6 +36,7 @@ import { CENTER } from '../components/common/centerModal';
 import ExportButton from '../components/common/ExportButton';
 import ImportButton from '../components/common/ImportButton';
 import StatTile, { tileGrid } from '../components/common/StatTile';
+import Skeleton from '../components/Skeleton';
 
 const TYPE_COLOR: Record<string, string> = {
   national: C.danger,
@@ -280,9 +281,7 @@ export default function HolidaysScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <ScrollView
           contentContainerStyle={[
@@ -804,7 +803,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '400',
   },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
   emptyText: { fontSize: 14, fontWeight: '400', color: C.textMuted },
   card: {

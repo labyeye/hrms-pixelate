@@ -16,6 +16,7 @@ import RNPrint from 'react-native-print';
 import { taxAPI } from '../api/api';
 import { useAuth } from '../contexts/AuthContext';
 import { C } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const inr = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
@@ -192,7 +193,7 @@ export default function TaxScreen({ navigation }: any) {
       </View>
 
       {loading ? (
-        <ActivityIndicator style={{ marginTop: 40 }} color={C.primary} />
+        <Skeleton />
       ) : (
         <ScrollView
           contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 60 }}

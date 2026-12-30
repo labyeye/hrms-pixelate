@@ -15,6 +15,7 @@ import {
   Package,
   DollarSign,
 } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const REASON_LABELS: Record<string, string> = {
   personal: "Personal",
@@ -224,9 +225,7 @@ export default function ExitManagementPage() {
         {/* Table */}
         <div className="bg-white border-2 border-black overflow-hidden">
           {loading ? (
-            <div className="text-center py-16 text-gray-400 font-medium">
-              Loading...
-            </div>
+            <ContentSkeleton />
           ) : records.length === 0 ? (
             <div className="text-center py-16">
               <LogOut className="w-10 h-10 text-gray-300 mx-auto mb-3" />

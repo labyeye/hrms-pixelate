@@ -120,6 +120,7 @@ import DocumentPicker, {
   types as docTypes,
 } from 'react-native-document-picker';
 import { lookupPincode, INDIA_STATES } from '../utils/pincode';
+import Skeleton from '../components/Skeleton';
 
 const STATUS_COLOR: Record<string, string> = {
   active: C.success,
@@ -1756,9 +1757,7 @@ export default function EmployeesScreen() {
       />
 
       {loading ? (
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-table' : 'mobile-table'}
@@ -2943,7 +2942,7 @@ export default function EmployeesScreen() {
                     {/* ATTENDANCE LOG */}
                     {actionModal === 'attendance' &&
                       (actionRecordsLoading ? (
-                        <ActivityIndicator color={C.primary} />
+                        <Skeleton rows={3} flat />
                       ) : actionRecords.length === 0 ? (
                         <Text
                           style={{
@@ -3072,7 +3071,7 @@ export default function EmployeesScreen() {
                     {/* PAYMENT HISTORY */}
                     {actionModal === 'payroll' &&
                       (actionRecordsLoading ? (
-                        <ActivityIndicator color={C.primary} />
+                        <Skeleton rows={3} flat />
                       ) : actionRecords.length === 0 ? (
                         <Text
                           style={{
@@ -3150,7 +3149,7 @@ export default function EmployeesScreen() {
                     {/* LEAVE BALANCE */}
                     {actionModal === 'leaves' &&
                       (actionRecordsLoading ? (
-                        <ActivityIndicator color={C.primary} />
+                        <Skeleton rows={3} flat />
                       ) : (
                         <View style={{ gap: 8 }}>
                           {(['pending', 'approved', 'rejected'] as const).map(
@@ -4597,7 +4596,6 @@ const styles = StyleSheet.create({
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerTitle: { fontSize: 20, fontWeight: '400', color: C.black },
   addBtn: { padding: 4 },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
   emptyText: { fontSize: 14, fontWeight: '400', color: C.textMuted },
   colWrapper: { gap: 12 },

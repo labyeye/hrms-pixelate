@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,6 +12,7 @@ import { C } from '../../theme';
 import AnimatedBarChart from '../common/AnimatedBarChart';
 import FadeInUp from '../motion/FadeInUp';
 import AnimatedValue from '../motion/AnimatedValue';
+import Skeleton from '../Skeleton';
 
 const TABS = [
   { id: 'headcount', label: 'Headcount' },
@@ -103,11 +103,7 @@ export default function AnalyticsView() {
 
   if (loading)
     return (
-      <ActivityIndicator
-        style={{ marginTop: 40 }}
-        size="large"
-        color={C.primary}
-      />
+      <Skeleton variant="dashboard" rows={3} />
     );
   if (err) return <Text style={st.err}>{err}</Text>;
 

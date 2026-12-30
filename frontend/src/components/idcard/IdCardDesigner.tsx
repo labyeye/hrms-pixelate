@@ -51,6 +51,7 @@ import {
   type IdCompany,
   type IdEl,
 } from "@/lib/idCard";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const KIND_ICONS: Record<ElKind, typeof Type> = {
   text: Type,
@@ -505,9 +506,7 @@ export function IdCardDesigner() {
   if (error) return <p className="text-sm font-bold text-[#EF4444]">{error}</p>;
   if (!template || !company || !cur)
     return (
-      <div className="flex items-center justify-center h-48">
-        <Loader2 className="w-5 h-5 animate-spin" />
-      </div>
+      <ContentSkeleton variant="form" />
     );
 
   const { w, h } = cardDims(template);

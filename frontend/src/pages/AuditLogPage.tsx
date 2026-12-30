@@ -12,6 +12,7 @@ import {
   User,
   Calendar,
 } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface AuditLog {
   _id: string;
@@ -201,9 +202,7 @@ export default function AuditLogPage() {
             {/* Log table */}
             <div className="bg-white border-2 border-black overflow-hidden">
               {loading ? (
-                <div className="text-center py-16 text-gray-400 font-medium">
-                  Loading...
-                </div>
+                <ContentSkeleton />
               ) : logs.length === 0 ? (
                 <div className="text-center py-16">
                   <Shield className="w-10 h-10 text-gray-300 mx-auto mb-3" />

@@ -2,7 +2,6 @@ import { StatCard } from "@/components/ui/StatCard";
 import { AnimatedValue } from "@/components/ui/AnimatedValue";
 import { ExportMenu } from "@/components/ui/ExportMenu";
 import { useState, useEffect, useCallback } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { leaveAPI, employeeAPI, attendanceSettingsAPI } from "@/services/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -28,6 +27,7 @@ import {
 import { ActionModal } from "@/components/ui/ActionModal";
 import { ImageCropModal } from "@/components/documents/ImageCropModal";
 import { compressImageToLimit } from "@/lib/compressImage";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const DOC_REQUIRED_TYPES = new Set(["sick", "casual"]);
 
@@ -696,9 +696,7 @@ export default function LeavePage() {
 
       {}
       {loading ? (
-        <div className="flex items-center justify-center h-48">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton />
       ) : displayedLeaves.length === 0 ? (
         <div className="border-2 bg-white p-12 flex flex-col items-center justify-center">
           <CalendarDays className="w-12 h-12 text-muted-foreground/30 mb-3" />

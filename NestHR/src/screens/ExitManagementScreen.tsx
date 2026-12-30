@@ -39,6 +39,7 @@ import { CENTER } from '../components/common/centerModal';
 import HeaderIconBtn from '../components/common/HeaderIconBtn';
 import SearchModal from '../components/common/SearchModal';
 import FilterSortModal from '../components/common/FilterSortModal';
+import Skeleton from '../components/Skeleton';
 
 const REASONS = [
   { value: 'personal', label: 'Personal' },
@@ -401,9 +402,7 @@ export default function ExitManagementScreen() {
       />
 
       {loading ? (
-        <View style={s.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <View style={[{ flex: 1 }, tabletContainerStyle(isTablet)]}>
           <FlatList
@@ -885,7 +884,6 @@ const s = StyleSheet.create({
   },
   title: { fontSize: 20, fontWeight: '400', color: C.black },
   addBtn: { padding: 4 },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, gap: 8 },
   emptyText: { fontSize: 14, fontWeight: '400', color: '#6B7280' },
   card: {

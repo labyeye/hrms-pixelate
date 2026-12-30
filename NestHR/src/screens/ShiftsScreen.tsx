@@ -27,6 +27,7 @@ import { useNavigation } from '@react-navigation/native';
 import { shiftAPI } from '../api/api';
 import { C, useResponsive } from '../theme';
 import { CENTER } from '../components/common/centerModal';
+import Skeleton from '../components/Skeleton';
 
 const EMPTY_FORM = {
   name: '',
@@ -170,9 +171,7 @@ export default function ShiftsScreen() {
       </View>
 
       {loading ? (
-        <View style={s.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-grid-2' : 'mobile-list'}
@@ -360,7 +359,6 @@ const s = StyleSheet.create({
     fontSize: 12,
     fontWeight: '400',
   },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
   emptyText: { fontSize: 14, fontWeight: '400', color: C.textMuted },
   colWrapper: { gap: 12 },

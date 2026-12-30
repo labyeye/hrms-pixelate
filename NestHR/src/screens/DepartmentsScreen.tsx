@@ -30,6 +30,7 @@ import ExportButton from '../components/common/ExportButton';
 import ImportButton from '../components/common/ImportButton';
 import { C, useResponsive } from '../theme';
 import { CENTER } from '../components/common/centerModal';
+import Skeleton from '../components/Skeleton';
 
 const EMPTY_FORM = {
   name: '',
@@ -228,9 +229,7 @@ export default function DepartmentsScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-grid-2' : 'mobile-list'}
@@ -459,7 +458,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '400',
   },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
   emptyText: { fontSize: 14, fontWeight: '400', color: C.textMuted },
   colWrapper: { gap: 12 },

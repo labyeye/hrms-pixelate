@@ -40,6 +40,7 @@ import {
   CalendarRange,
   AlertTriangle,
 } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const ASSIGN_ROLES = ["super_admin", "hr_manager", "department_head"];
 
@@ -551,9 +552,7 @@ export default function TasksPage() {
 
       {/* Views */}
       {loading ? (
-        <div className="flex items-center justify-center h-64 text-muted-foreground font-medium">
-          Loading tasks...
-        </div>
+        <ContentSkeleton />
       ) : tasks.length === 0 ? (
         <div className="border-2 border-black bg-white p-12 flex flex-col items-center justify-center">
           <ListChecks className="w-12 h-12 text-muted-foreground/30 mb-3" />

@@ -8,6 +8,7 @@ import {
   Smartphone,
   Laptop,
 } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface Props {
   toast: any;
@@ -65,9 +66,7 @@ export function AssetsTabPane({ toast }: Props) {
 
   if (loading) {
     return (
-      <div className="flex justify-center items-center py-20 bg-white border-2 border-black">
-        <Loader2 className="w-8 h-8 animate-spin text-[#024BAB]" />
-      </div>
+      <ContentSkeleton className="bg-white border-2 border-black" />
     );
   }
 

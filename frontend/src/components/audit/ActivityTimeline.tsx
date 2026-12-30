@@ -9,6 +9,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { auditAPI } from "@/services/api";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface ActivityEvent {
   id: string;
@@ -174,9 +175,7 @@ export function ActivityTimeline() {
 
       <div className="bg-white border-2 border-black overflow-hidden">
         {loading ? (
-          <div className="text-center py-16 text-gray-400 font-medium">
-            Loading...
-          </div>
+          <ContentSkeleton />
         ) : error ? (
           <div className="text-center py-16 text-red-600 font-medium">
             {error}

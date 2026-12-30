@@ -5,6 +5,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useConfirm } from "@/hooks/use-confirm";
 import { formatDate } from "@/lib/utils";
 import { Trash2, RotateCcw, XCircle } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface TrashItem {
   _id: string;
@@ -102,7 +103,7 @@ export default function TrashPage() {
         </p>
 
         {loading ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <ContentSkeleton rows={3} />
         ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground">Trash is empty.</p>
         ) : (

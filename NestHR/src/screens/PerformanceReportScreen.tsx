@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
@@ -13,6 +12,7 @@ import { useNavigation } from '@react-navigation/native';
 import { dashboardAPI } from '../api/api';
 import PerformanceList from '../components/common/PerformanceList';
 import { C, FONT } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 const MONTHS = [
   'January',
@@ -112,7 +112,7 @@ export default function PerformanceReportScreen() {
 
       <ScrollView contentContainerStyle={{ padding: 16 }}>
         {loading ? (
-          <ActivityIndicator color={C.primary} style={{ marginTop: 40 }} />
+          <Skeleton variant="dashboard" rows={3} />
         ) : error ? (
           <Text style={styles.empty}>{error}</Text>
         ) : data && data.length ? (

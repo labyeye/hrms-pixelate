@@ -7,7 +7,6 @@ import {
   StyleSheet,
   FlatList,
   TouchableOpacity,
-  ActivityIndicator,
   RefreshControl,
   Alert,
   Modal,
@@ -41,6 +40,7 @@ import HeaderIconBtn from '../components/common/HeaderIconBtn';
 import SearchModal from '../components/common/SearchModal';
 import { C, useResponsive } from '../theme';
 import { CENTER } from '../components/common/centerModal';
+import Skeleton from '../components/Skeleton';
 
 const CATEGORIES: [string, string][] = [
   ['travel', 'Travel'],
@@ -732,7 +732,7 @@ export default function ReimbursementsScreen() {
       />
 
       {loading ? (
-        <ActivityIndicator style={{ marginTop: 40 }} color={C.primary} />
+        <Skeleton />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-grid-2' : 'mobile-list'}

@@ -29,6 +29,7 @@ import { authAPI } from '../api/api';
 import { useAuth } from '../contexts/AuthContext';
 import WhatsAppIcon from '../components/common/WhatsAppIcon';
 import { C } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 type Section = 'passkey' | 'devices' | 'email' | 'phone' | 'backup';
 
@@ -268,7 +269,7 @@ function PasskeyBody() {
         no password to type or remember.
       </Text>
       {loading ? (
-        <ActivityIndicator color={C.primary} style={{ marginTop: 8 }} />
+        <Skeleton rows={3} flat />
       ) : (
         list.map(p => (
           <View key={p._id} style={styles.row}>
@@ -347,7 +348,7 @@ function DevicesBody() {
     ]);
 
   if (loading)
-    return <ActivityIndicator color={C.primary} style={{ margin: 8 }} />;
+    return <Skeleton rows={3} flat />;
   return (
     <View style={{ gap: 8 }}>
       {list.length === 0 && (

@@ -4,11 +4,11 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { C } from '../../theme';
 import { useResponsive } from '../../theme/responsive';
+import Skeleton from '../Skeleton';
 
 interface Props {
   children: React.ReactNode;
@@ -43,9 +43,7 @@ export default function ScreenLayout({
         </View>
       </View>
       {loading ? (
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <View
           style={[
@@ -118,7 +116,6 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 20, fontWeight: '400', color: '#000' },
   body: { flex: 1 },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   headerBtn: {
     flexDirection: 'row',
     alignItems: 'center',

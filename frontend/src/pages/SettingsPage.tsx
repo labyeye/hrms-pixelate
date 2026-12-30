@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import { settingsAPI, authAPI, creditsAPI } from "@/services/api";
@@ -31,6 +30,7 @@ import { AccountSecurityPanel } from "@/components/security/AccountSecurityPanel
 import { IdCardDesigner } from "@/components/idcard/IdCardDesigner";
 import { PayslipDesigner } from "@/components/payslip/PayslipDesigner";
 import PasswordChecklist from "@/components/PasswordChecklist";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 type CrudOp = "create" | "read" | "update" | "delete";
 type HrmsRole =
@@ -335,7 +335,7 @@ function PhoneVerifyPanel() {
   };
 
   if (phone === null)
-    return <div className="p-6 text-sm text-gray-400">Loading...</div>;
+    return <ContentSkeleton rows={3} />;
 
   return (
     <div className="p-6 space-y-6 max-w-lg">
@@ -470,7 +470,7 @@ function TwoFactorPanel() {
   };
 
   if (enabled === null)
-    return <div className="p-6 text-sm text-gray-400">Loading...</div>;
+    return <ContentSkeleton rows={3} />;
 
   return (
     <div className="p-6 space-y-6 max-w-lg">
@@ -1034,9 +1034,7 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <AppLayout title="Settings">
-        <div className="flex h-[80vh] items-center justify-center">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton variant="form" />
       </AppLayout>
     );
   }

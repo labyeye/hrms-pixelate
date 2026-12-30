@@ -1,6 +1,5 @@
 import { writePrintDocument } from "@/lib/printWindow";
 import { useState, useEffect, useCallback } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { payrollAPI } from "@/services/api";
 import { AppLayout } from "@/components/layout/AppLayout";
 import {
@@ -12,6 +11,7 @@ import {
   Clock,
 } from "lucide-react";
 import { StatCard } from "@/components/ui/StatCard";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const MONTHS = [
   "January",
@@ -206,9 +206,7 @@ export default function EmployeePayrollPage() {
         )}
 
         {loading ? (
-          <div className="flex justify-center py-20">
-            <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-          </div>
+          <ContentSkeleton />
         ) : payrolls.length === 0 ? (
           <div className="border-2 border-black bg-white p-12 text-center">
             <IndianRupee className="w-10 h-10 text-gray-300 mx-auto mb-3" />

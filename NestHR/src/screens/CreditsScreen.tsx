@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   RefreshControl,
   Linking,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -15,6 +14,7 @@ import { ChevronLeft, Coins, Gift, ExternalLink } from 'lucide-react-native';
 import { creditsAPI } from '../api/api';
 import { fmtCredits, useCreditBalance } from '../hooks/useCreditBalance';
 import { C } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 // Top-ups are web-only: the app does not sell anything, it just shows the balance.
 const WEB_CREDITS_URL = 'https://hrms.pixelatenest.com/credits';
@@ -183,7 +183,7 @@ export default function CreditsScreen({ navigation }: any) {
             </ScrollView>
 
             {loading ? (
-              <ActivityIndicator color={C.primary} />
+              <Skeleton rows={3} flat />
             ) : rows.length === 0 ? (
               <Text style={[s.muted, { textAlign: 'center' }]}>
                 Nothing here yet

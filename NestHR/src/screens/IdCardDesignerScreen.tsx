@@ -56,6 +56,7 @@ import {
   type IdEl,
   type IdSide,
 } from '../idcard/idCard';
+import Skeleton from '../components/Skeleton';
 
 const SWATCHES = [
   '#000000',
@@ -289,7 +290,7 @@ export default function IdCardDesignerScreen() {
   if (!template || !company || !cur)
     return (
       <SafeAreaView style={[s.safe, { justifyContent: 'center' }]}>
-        <ActivityIndicator color={C.primary} />
+        <Skeleton variant="form" />
       </SafeAreaView>
     );
 

@@ -29,6 +29,7 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { auditAPI } from '../api/api';
 import { C } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 interface AuditLog {
   _id: string;
@@ -279,9 +280,7 @@ function ActivityList() {
         </Text>
       )}
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : error ? (
         <View style={styles.center}>
           <Text style={styles.emptyText}>{error}</Text>
@@ -501,9 +500,7 @@ export default function AuditLogScreen() {
           )}
 
           {loading ? (
-            <View style={styles.center}>
-              <ActivityIndicator size="large" color={C.primary} />
-            </View>
+            <Skeleton />
           ) : logs.length === 0 ? (
             <View style={styles.center}>
               <Shield size={48} color="#D1D5DB" />

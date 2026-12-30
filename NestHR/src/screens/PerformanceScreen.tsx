@@ -40,6 +40,7 @@ import HeaderIconBtn from '../components/common/HeaderIconBtn';
 import SearchModal from '../components/common/SearchModal';
 import FilterSortModal from '../components/common/FilterSortModal';
 import PerformanceOverview from '../components/performance/PerformanceOverview';
+import Skeleton from '../components/Skeleton';
 
 const RATING_COLORS: Record<number, string> = {
   1: C.danger,
@@ -245,9 +246,7 @@ export default function PerformanceScreen() {
       />
 
       {loading ? (
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton variant="dashboard" rows={3} />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-grid-2' : 'mobile-list'}
@@ -621,7 +620,6 @@ const styles = StyleSheet.create({
   },
   chipActive: { backgroundColor: C.primary },
   chipText: { fontSize: 12, fontWeight: '400', color: C.black },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
   emptyText: { fontSize: 14, fontWeight: '400', color: C.textMuted },
   colWrapper: { gap: 12 },

@@ -8,7 +8,6 @@ import {
   StyleSheet,
   FlatList,
   TouchableOpacity,
-  ActivityIndicator,
   RefreshControl,
   AppState,
 } from 'react-native';
@@ -24,6 +23,7 @@ import {
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { trackingAPI } from '../api/api';
 import { C, useResponsive, tabletContainerStyle } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 const POLL_MS = 5000;
 
@@ -197,9 +197,7 @@ export default function LiveTrackingScreen() {
       )}
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <View style={[{ flex: 1 }, tabletContainerStyle(isTablet)]}>
           {mapStaff.length > 0 && (

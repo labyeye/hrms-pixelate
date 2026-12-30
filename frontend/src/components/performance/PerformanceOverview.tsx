@@ -25,6 +25,7 @@ import { StatCard } from "@/components/ui/StatCard";
 import { ExportMenu } from "@/components/ui/ExportMenu";
 import { ProgressBar } from "@/components/performance/LiveMetricsTable";
 import { cn, formatCurrency } from "@/lib/utils";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface Row {
   _id: string;
@@ -191,9 +192,7 @@ export function PerformanceOverview() {
       </div>
 
       {loading ? (
-        <p className="text-xs text-muted-foreground border-2 bg-white p-6">
-          Loading performance data...
-        </p>
+        <ContentSkeleton rows={3} className="border-2 bg-white" />
       ) : rows.length === 0 ? (
         <p className="text-xs text-muted-foreground border-2 bg-white p-6">
           No active employees to show.

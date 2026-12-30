@@ -22,6 +22,7 @@ import {
   Maximize2,
   Minimize2,
 } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const POLL_MS = 5_000;
 const LIVE_MS = 2 * 60_000; // updated in the last 2 min = live
@@ -339,12 +340,7 @@ ${m.address}` : ""}`;
         </div>
 
         {loading ? (
-          <div className="py-20 text-center">
-            <div className="w-8 h-8 border-4 border-black border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              Loading field positions...
-            </p>
-          </div>
+          <ContentSkeleton />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4">
             {/* Staff list */}

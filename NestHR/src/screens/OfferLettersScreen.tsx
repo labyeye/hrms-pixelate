@@ -6,7 +6,6 @@ import {
   FlatList,
   TouchableOpacity,
   TextInput,
-  ActivityIndicator,
   Alert,
   Modal,
   ScrollView,
@@ -32,6 +31,7 @@ import {
 } from '../components/OfferLetterOption';
 import { C, useResponsive } from '../theme';
 import { CENTER } from '../components/common/centerModal';
+import Skeleton from '../components/Skeleton';
 
 const PLACEHOLDERS =
   '{{name}} {{empId}} {{designation}} {{department}} {{joiningDate}} {{exitDate}} {{salary}} {{ctc}} {{company}} {{date}}';
@@ -140,9 +140,7 @@ export default function OfferLettersScreen() {
       </View>
 
       {loading ? (
-        <View style={s.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <FlatList
           data={templates}
@@ -438,7 +436,6 @@ const s = StyleSheet.create({
     backgroundColor: '#fff',
   },
   title: { fontSize: 20, color: C.black, flexShrink: 1 },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   list: { padding: 16, gap: 10, paddingBottom: 32 },
   empty: { textAlign: 'center', color: '#6B7280', marginTop: 48 },
   card: {

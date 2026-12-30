@@ -29,6 +29,7 @@ import { attendanceSettingsAPI, employeeAPI } from '../api/api';
 import { C } from '../theme';
 import ExportButton from '../components/common/ExportButton';
 import PickerField from '../components/common/PickerField';
+import Skeleton from '../components/Skeleton';
 
 interface AttendanceSettings {
   shiftStartHour: number;
@@ -221,9 +222,7 @@ export default function AttendanceSettingsScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton variant="form" />
       </SafeAreaView>
     );
   }
@@ -850,7 +849,6 @@ const styles = StyleSheet.create({
   tHead: { fontWeight: '400', fontSize: 11 },
   tPhoto: { width: 22, height: 22, borderRadius: 12 },
   safe: { flex: 1, backgroundColor: '#F8F9FA' },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

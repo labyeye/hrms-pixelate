@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
   Image,
@@ -42,6 +41,7 @@ import FilterSortModal from '../components/common/FilterSortModal';
 import SlideInCard from '../components/motion/SlideInCard';
 import { C, FONT, useResponsive } from '../theme';
 import { CENTER } from '../components/common/centerModal';
+import Skeleton from '../components/Skeleton';
 
 const ADMIN_ROLES = ['super_admin', 'hr_manager'];
 const CATEGORIES = ['general', 'policy', 'urgent', 'event', 'holiday', 'hr'];
@@ -375,9 +375,7 @@ export default function AnnouncementsScreen() {
       />
 
       {loading ? (
-        <View style={s.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-grid-2' : 'mobile-list'}
@@ -765,7 +763,6 @@ const s = StyleSheet.create({
     paddingVertical: 12,
   },
   menuText: { fontSize: 14, color: C.black },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   pill: {
     borderWidth: 2,
     borderRightWidth: 4,

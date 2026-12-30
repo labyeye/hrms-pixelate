@@ -54,6 +54,7 @@ import FadeInUp from '../components/motion/FadeInUp';
 import AnimatedLineChart from '../components/common/AnimatedLineChart';
 import PerformanceList from '../components/common/PerformanceList';
 import { C, S, FONT, useResponsive, tabletContainerStyle } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 // ─── Admin Dashboard ──────────────────────────────────────────────────────────
 
@@ -265,9 +266,7 @@ function AdminDashboard({ navigation }: any) {
       />
 
       {loading ? (
-        <View style={styles.loaderWrap}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton variant="dashboard" rows={3} />
       ) : (
         <ScrollView
           contentContainerStyle={styles.scroll}
@@ -780,9 +779,7 @@ function EmployeeDashboard({ navigation }: any) {
       />
 
       {loading ? (
-        <View style={styles.loaderWrap}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton variant="dashboard" rows={3} />
       ) : (
         <ScrollView
           contentContainerStyle={styles.scroll}
@@ -1688,8 +1685,6 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     textTransform: 'capitalize',
   },
-
-  loaderWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   scroll: {
     padding: 16,
     paddingBottom: 40,

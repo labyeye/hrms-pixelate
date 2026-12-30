@@ -15,6 +15,7 @@ import IdCardView from './IdCardView';
 import { loadIdCardSetup } from './data';
 import { printIdCards } from './printHtml';
 import type { IdCardTemplate, IdCompany } from './idCard';
+import Skeleton from '../components/Skeleton';
 
 /** "Print ID card(s)" for one or more employees, using the design saved in the ID Card Designer. */
 export default function PrintIdCardModal({
@@ -93,7 +94,7 @@ export default function PrintIdCardModal({
           </View>
           <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
             {!setup && !error && (
-              <ActivityIndicator color={C.primary} style={{ margin: 30 }} />
+              <Skeleton />
             )}
             {!!error && <Text style={s.err}>{error}</Text>}
             {setup && first && (

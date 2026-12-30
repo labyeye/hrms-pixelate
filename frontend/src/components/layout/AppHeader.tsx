@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ProfileMenu } from "./ProfileMenu";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface AppHeaderProps {
   title: string;
@@ -280,12 +281,7 @@ export function AppHeader({ title, onMenuOpen }: AppHeaderProps) {
               {/* Body */}
               <div className="max-h-80 overflow-y-auto">
                 {loading && notifs.length === 0 ? (
-                  <div className="flex items-center justify-center py-10 gap-2">
-                    <div className="w-4 h-4 border-2 border-[#024BAB] border-t-transparent rounded-full animate-spin" />
-                    <span className="text-xs text-muted-foreground font-medium">
-                      Loading...
-                    </span>
-                  </div>
+                  <ContentSkeleton rows={3} />
                 ) : visible.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-10 gap-2">
                     <Bell className="w-8 h-8 text-muted-foreground/30" />

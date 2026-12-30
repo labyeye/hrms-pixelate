@@ -23,6 +23,7 @@ import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { companyExpenseAPI } from '../api/api';
 import { C } from '../theme';
 import { CENTER } from '../components/common/centerModal';
+import Skeleton from '../components/Skeleton';
 
 // Company spending ledger (admin / HR). Staff claims are on the Reimbursements screen.
 const CATEGORIES: [string, string][] = [
@@ -301,7 +302,7 @@ export default function ExpensesScreen() {
       </View>
 
       {loading ? (
-        <ActivityIndicator style={{ marginTop: 40 }} color={C.primary} />
+        <Skeleton />
       ) : (
         <FlatList
           data={rows}

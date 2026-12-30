@@ -68,6 +68,7 @@ const LiveMetricsPage = lazy(() => import("./pages/LiveMetricsPage"));
 import nesthrlogo from "../assets/nesthr.png";
 import PageTransition from "@/components/layout/PageTransition";
 import RefundNotice from "@/components/RefundNotice";
+import { AppShellSkeleton } from "@/components/ui/content-skeleton";
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
@@ -127,7 +128,9 @@ function AppRoutes() {
 
   return (
     <PageTransition>
-      <Suspense fallback={<LoadingScreen />}>
+      <Suspense
+        fallback={isAuthenticated ? <AppShellSkeleton /> : <LoadingScreen />}
+      >
         <Routes>
           <Route
             path="/login"

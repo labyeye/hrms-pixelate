@@ -28,6 +28,7 @@ import { lateApprovalAPI } from '../api/api';
 import { C, useResponsive } from '../theme';
 import ExportButton from '../components/common/ExportButton';
 import StatTile, { tileGrid } from '../components/common/StatTile';
+import Skeleton from '../components/Skeleton';
 
 const RESOLUTIONS: { key: string; label: string; color: string }[] = [
   { key: 'present', label: 'Present', color: C.success },
@@ -186,9 +187,7 @@ export default function LateApprovalsScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-grid-2' : 'mobile-list'}
@@ -484,7 +483,6 @@ const styles = StyleSheet.create({
     borderBottomColor: C.black,
   },
   headerTitle: { fontSize: 20, fontWeight: '400', color: C.black },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: 40, gap: 12 },
   emptyText: { fontSize: 14, fontWeight: '400', color: C.textMuted },
   monthRow: {

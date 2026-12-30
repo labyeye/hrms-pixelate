@@ -1,7 +1,6 @@
 import IssueLetterModal from "@/components/IssueLetterModal";
 import { PayslipDesigner } from "@/components/payslip/PayslipDesigner";
 import { useState, useEffect } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useConfirm } from "@/hooks/use-confirm";
 import {
@@ -28,6 +27,7 @@ import {
   ArrowUp,
   ArrowDown,
 } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 function NbSelect({
   value,
@@ -337,9 +337,7 @@ function ShiftsSection({ onBack }: { onBack: () => void }) {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-12">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton />
       ) : (
         <NbTable
           headers={[
@@ -587,9 +585,7 @@ function SalaryHeadsSection({ onBack }: { onBack: () => void }) {
         addLabel="Add Component"
       />
       {loading ? (
-        <div className="flex justify-center py-12">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton />
       ) : (
         <NbTable
           headers={[
@@ -851,9 +847,7 @@ function DesignationsSection({ onBack }: { onBack: () => void }) {
         addLabel="Add Designation"
       />
       {loading ? (
-        <div className="flex justify-center py-12">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton />
       ) : (
         <NbTable
           headers={[
@@ -1070,9 +1064,7 @@ function OfferLettersSection({ onBack }: { onBack: () => void }) {
       {designing ? (
         <PayslipDesigner kind="letter" />
       ) : loading ? (
-        <div className="flex justify-center py-12">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton />
       ) : (
         <NbTable
           headers={["#", "Template Name", "For Role", "Uses", "Action"]}

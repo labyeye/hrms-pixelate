@@ -7,6 +7,7 @@ import { escapeHtml as esc } from "@/lib/escapeHtml";
 import { openPrintWindow } from "@/lib/printWindow";
 import { cn } from "@/lib/utils";
 import { FileText, Printer } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const fmt = (n: number) =>
   new Intl.NumberFormat("en-IN", {
@@ -70,6 +71,7 @@ export default function TaxPage() {
   const [form, setForm] = useState<any>({ regime: "new", proofNote: "" });
   const [status, setStatus] = useState("");
   const [list, setList] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const err = (e: any) => toast({ title: e.message, variant: "destructive" });
 
   const load = useCallback(async () => {
@@ -80,10 +82,12 @@ export default function TaxPage() {
     } catch {
       /* HR accounts without an employee record just see the review list */
     }
-    if (isHR) taxAPI.list(fy).then((r) => setList(r.data)).catch(err);
+    if (isHR) await taxAPI.list(fy).then((r) => setList(r.data)).catch(err);
+    setLoading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fy, isHR]);
   useEffect(() => {
+    setLoading(true);
     load();
   }, [load]);
 
@@ -137,7 +141,8 @@ export default function TaxPage() {
           </select>
         </div>
 
-        <div className="bg-white border-2 border-black p-5 mb-6 space-y-3 max-w-2xl">
+        {loading && <ContentSkeleton variant="form" className="mb-6" />}
+        <div className={cn("bg-white border-2 border-black p-5 mb-6 space-y-3 max-w-2xl", loading && "hidden")}>
           <div className="flex justify-between items-center">
             <h2 className="font-bold">My declaration</h2>
             {status && (
@@ -203,7 +208,7 @@ export default function TaxPage() {
           </div>
         </div>
 
-        {isHR && (
+        {isHR && !loading && (
           <>
             <h2 className="font-bold text-sm uppercase text-gray-500 mb-2">
               Employee declarations ({list.length})

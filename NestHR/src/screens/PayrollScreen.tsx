@@ -57,6 +57,7 @@ import SearchModal from '../components/common/SearchModal';
 import FilterSortModal from '../components/common/FilterSortModal';
 import PickerField from '../components/common/PickerField';
 import DashStatCard, { dashStatRow } from '../components/common/DashStatCard';
+import Skeleton from '../components/Skeleton';
 
 const GEN_MONTHS = [
   'January',
@@ -762,9 +763,7 @@ export default function PayrollScreen() {
       />
 
       {loading ? (
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-grid-2' : 'mobile-table'}
@@ -2237,8 +2236,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '400',
   },
-
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
   emptyText: { fontSize: 14, fontWeight: '400', color: C.textMuted },
 

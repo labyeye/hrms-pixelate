@@ -16,8 +16,8 @@ import {
   Plus,
   Search,
   X,
-  Loader2,
 } from "lucide-react";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const MONTHS = [
   "January",
@@ -290,9 +290,7 @@ export default function PromotionsPage() {
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center h-48">
-          <Loader2 className="w-6 h-6 animate-spin" />
-        </div>
+        <ContentSkeleton />
       ) : tab === "report" ? (
         <>
           {/* Summary */}

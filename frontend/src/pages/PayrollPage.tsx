@@ -2,7 +2,6 @@ import { escapeHtml as esc } from "@/lib/escapeHtml";
 import { writePrintDocument } from "@/lib/printWindow";
 import { StatCard } from "@/components/ui/StatCard";
 import { useState, useEffect, useCallback } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { ExportMenu } from "@/components/ui/ExportMenu";
 import { AppLayout } from "@/components/layout/AppLayout";
 import {
@@ -47,6 +46,7 @@ import {
 import { ActionModal } from "@/components/ui/ActionModal";
 import tallyLogo from "../../assets/tally.png";
 import zohoBooksLogo from "../../assets/zoho-books.png";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 // Same server renderer as the WhatsApp PDF, so the company's own design (Settings > Payslip Designer) is used.
 async function printPayslip(p: Payroll) {
@@ -1002,9 +1002,7 @@ export default function PayrollPage() {
 
       {}
       {loading ? (
-        <div className="flex items-center justify-center h-48">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton />
       ) : payrolls.length === 0 ? (
         <div className="border-2 bg-white p-12 flex flex-col items-center justify-center">
           <IndianRupee className="w-12 h-12 text-muted-foreground/30 mb-3" />
@@ -1344,9 +1342,7 @@ export default function PayrollPage() {
                       </label>
                     ))}
                     {activeEmployees.length === 0 && (
-                      <p className="text-xs text-center text-muted-foreground py-4">
-                        Loading employees...
-                      </p>
+                      <ContentSkeleton rows={3} />
                     )}
                   </div>
 

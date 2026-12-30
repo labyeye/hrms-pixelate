@@ -5,7 +5,6 @@ import {
   StyleSheet,
   FlatList,
   TouchableOpacity,
-  ActivityIndicator,
   Alert,
   Platform,
   PermissionsAndroid,
@@ -29,6 +28,7 @@ import {
   LocalNotification,
 } from '../api/api';
 import { C, useResponsive } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 function relativeTime(ts: number) {
   const diff = Date.now() - ts;
@@ -207,9 +207,7 @@ export default function NotificationsScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : notifications.length === 0 ? (
         <View style={styles.empty}>
           <Bell size={40} color="#D1D5DB" />
@@ -264,7 +262,6 @@ export default function NotificationsScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8F9FA' },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

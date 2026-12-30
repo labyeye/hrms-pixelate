@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
   Modal,
@@ -49,6 +48,7 @@ import { chooseExport } from '../utils/exporters';
 import { pickSheet, shareTemplate } from '../utils/importSheet';
 import { C, FONT, useResponsive } from '../theme';
 import { CENTER } from '../components/common/centerModal';
+import Skeleton from '../components/Skeleton';
 
 // Same rule as the web page and the backend: only these roles assign/edit/delete.
 const ASSIGN_ROLES = ['super_admin', 'hr_manager', 'department_head'];
@@ -506,9 +506,7 @@ export default function TasksScreen() {
       />
 
       {loading ? (
-        <View style={s.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-grid-2' : 'mobile-list'}
@@ -1129,7 +1127,6 @@ const s = StyleSheet.create({
     paddingVertical: 12,
   },
   menuText: { fontSize: 14, color: C.black },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 
   // Compact Task Card
   colWrapper: { gap: 10 },

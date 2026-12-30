@@ -41,6 +41,7 @@ import { fmtCredits, useCreditBalance } from '../hooks/useCreditBalance';
 import { useAuth } from '../contexts/AuthContext';
 import { C } from '../theme';
 import { CENTER } from '../components/common/centerModal';
+import Skeleton from '../components/Skeleton';
 
 export default function SettingsScreen() {
   const navigation = useNavigation<any>();
@@ -176,9 +177,7 @@ export default function SettingsScreen() {
   if (loading)
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton variant="form" />
       </SafeAreaView>
     );
 
@@ -1374,7 +1373,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '400',
   },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',

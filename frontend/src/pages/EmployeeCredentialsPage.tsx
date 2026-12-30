@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { employeeAPI, authAPI } from "@/services/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -20,6 +19,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useConfirm } from "@/hooks/use-confirm";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 export default function EmployeeCredentialsPage() {
   const { user } = useAuth();
@@ -351,9 +351,7 @@ export default function EmployeeCredentialsPage() {
 
       {}
       {loading ? (
-        <div className="flex items-center justify-center h-64">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton />
       ) : employees.length === 0 ? (
         <div className="border-2 bg-white p-12 flex flex-col items-center justify-center">
           <Lock className="w-12 h-12 text-muted-foreground/30 mb-3" />

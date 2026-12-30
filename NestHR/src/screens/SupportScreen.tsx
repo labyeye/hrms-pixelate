@@ -47,6 +47,7 @@ import HeaderIconBtn from '../components/common/HeaderIconBtn';
 import SearchModal from '../components/common/SearchModal';
 import DashStatCard, { dashStatRow } from '../components/common/DashStatCard';
 import { CENTER } from '../components/common/centerModal';
+import Skeleton from '../components/Skeleton';
 
 const ISSUE_TYPES = [
   { value: 'attendance', label: 'Attendance' },
@@ -362,9 +363,7 @@ export default function SupportScreen({ navigation }: any) {
         </View>
 
         {loading ? (
-          <View style={S.emptyState}>
-            <Text style={S.emptyText}>Loading tickets...</Text>
-          </View>
+          <Skeleton />
         ) : filteredTickets.length === 0 ? (
           <View style={S.emptyState}>
             <LifeBuoy size={40} color="#D1D5DB" />

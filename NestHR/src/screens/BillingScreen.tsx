@@ -30,6 +30,7 @@ import { buildInvoiceHTML } from '../utils/buildInvoiceHTML';
 import { billingAPI } from '../api/api';
 import { useAuth } from '../contexts/AuthContext';
 import { C } from '../theme';
+import Skeleton from '../components/Skeleton';
 
 const fmtDate = (d?: string | Date | null, opts?: Intl.DateTimeFormatOptions) =>
   d
@@ -147,9 +148,7 @@ export default function BillingScreen() {
     return (
       <SafeAreaView style={s.safe} edges={['top']}>
         {Header}
-        <View style={s.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton variant="dashboard" rows={3} />
       </SafeAreaView>
     );
 
@@ -361,7 +360,6 @@ const s = StyleSheet.create({
     gap: 8,
   },
   headerTitle: { fontSize: 20, fontWeight: '400', color: C.black },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   statusCard: {
     flexDirection: 'row',
     alignItems: 'center',

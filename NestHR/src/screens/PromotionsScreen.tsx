@@ -33,6 +33,7 @@ import { DatePickerField } from '../components/common/DatePickerField';
 import { CENTER } from '../components/common/centerModal';
 import { C, useResponsive } from '../theme';
 import { titleCase } from '../utils/text';
+import Skeleton from '../components/Skeleton';
 
 const MONTHS = [
   'January',
@@ -233,9 +234,7 @@ export default function PromotionsScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         {Header}
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       </SafeAreaView>
     );
   }
@@ -681,7 +680,6 @@ const brutal = {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8F9FA' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

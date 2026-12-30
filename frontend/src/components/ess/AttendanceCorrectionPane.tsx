@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { attendanceCorrectionAPI } from "@/services/api";
 import { Loader2, Plus, Clock, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface Props {
   toast: any;
@@ -100,9 +101,7 @@ export function AttendanceCorrectionPane({ toast }: Props) {
 
   if (loading) {
     return (
-      <div className="flex justify-center items-center py-10 bg-white">
-        <Loader2 className="w-6 h-6 animate-spin text-[#024BAB]" />
-      </div>
+      <ContentSkeleton rows={3} className="bg-white" />
     );
   }
 

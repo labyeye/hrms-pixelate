@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 import { settingsAPI } from "@/services/api";
 import { useToast } from "@/hooks/use-toast";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
@@ -115,7 +116,7 @@ export function PayslipDesigner({ kind = "payslip" }: { kind?: "payslip" | "lett
     };
   }, [bg]);
 
-  if (!tpl || !meta) return <p className="text-sm">Loading…</p>;
+  if (!tpl || !meta) return <ContentSkeleton rows={3} />;
 
   const change = (next: Template) => {
     setTpl(next);

@@ -47,6 +47,7 @@ import { CENTER } from '../components/common/centerModal';
 import { useDocOtp } from '../hooks/useDocOtp';
 import ExportButton from '../components/common/ExportButton';
 import { DatePickerField } from '../components/common/DatePickerField';
+import Skeleton from '../components/Skeleton';
 
 // Same list (and same stored values) as the web Document Vault and the backend enum.
 const DOC_TYPES = [
@@ -652,9 +653,7 @@ export default function DocumentsScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <View style={[{ flex: 1 }, tabletContainerStyle(isTablet)]}>
           <FlatList

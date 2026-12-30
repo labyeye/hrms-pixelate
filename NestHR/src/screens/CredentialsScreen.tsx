@@ -31,6 +31,7 @@ import SearchModal from '../components/common/SearchModal';
 import SlideInCard from '../components/motion/SlideInCard';
 import { C, useResponsive } from '../theme';
 import { CENTER } from '../components/common/centerModal';
+import Skeleton from '../components/Skeleton';
 
 function genPassword(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#$!';
@@ -163,9 +164,7 @@ export default function CredentialsScreen() {
       />
 
       {loading ? (
-        <View style={s.loader}>
-          <ActivityIndicator size="large" color={C.primary} />
-        </View>
+        <Skeleton />
       ) : (
         <FlatList
           key={isTablet ? 'tablet-grid-2' : 'mobile-list'}
@@ -356,7 +355,6 @@ const s = StyleSheet.create({
     borderBottomColor: C.black,
   },
   title: { fontSize: 20, fontWeight: '400', color: C.black },
-  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, gap: 12 },
   emptyText: { fontSize: 14, fontWeight: '400', color: C.textMuted },
   colWrapper: { gap: 10 },

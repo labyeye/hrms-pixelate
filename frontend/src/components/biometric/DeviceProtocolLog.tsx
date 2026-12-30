@@ -1,6 +1,5 @@
 import { Fragment, useState, useEffect, useCallback } from "react";
 import {
-  Loader2,
   RefreshCw,
   Radio,
   ChevronDown,
@@ -8,6 +7,7 @@ import {
 } from "lucide-react";
 import { biometricAPI } from "@/services/api";
 import { cn } from "@/lib/utils";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 interface Row {
   _id: string;
@@ -123,9 +123,7 @@ export function DeviceProtocolLog({
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 className="w-8 h-8 animate-spin text-[#024BAB]" />
-        </div>
+        <ContentSkeleton />
       ) : rows.length === 0 ? (
         <div className="text-center py-12 bg-white border-2 border-black">
           <Radio className="w-12 h-12 text-gray-300 mx-auto mb-3" />

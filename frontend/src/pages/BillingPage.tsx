@@ -1,7 +1,6 @@
 import { writePrintDocument } from "@/lib/printWindow";
 import { AnimatedValue } from "@/components/ui/AnimatedValue";
 import { useState, useEffect } from "react";
-import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import { billingAPI } from "@/services/api";
@@ -19,6 +18,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 export default function BillingPage() {
   const { user } = useAuth();
@@ -103,9 +103,7 @@ export default function BillingPage() {
   if (loading) {
     return (
       <AppLayout title="Billing">
-        <div className="flex items-center justify-center h-[60vh]">
-          <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
-        </div>
+        <ContentSkeleton variant="dashboard" rows={3} />
       </AppLayout>
     );
   }

@@ -34,6 +34,7 @@ import {
   DrivingLicenseIcon,
 } from "@/components/documents/docIcons";
 import { EmployeeCombobox } from "@/components/employees/EmployeeCombobox";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const MAX_DOC_BYTES = 5 * 1024 * 1024;
 
@@ -584,9 +585,7 @@ export default function DocumentVaultPage() {
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center h-48">
-          <div className="w-8 h-8 border-4 border-[#024BAB] border-t-transparent rounded-full animate-spin" />
-        </div>
+        <ContentSkeleton />
       ) : displayed.length === 0 ? (
         <div className="border-2 bg-white p-12 flex flex-col items-center justify-center">
           <FolderOpen className="w-12 h-12 text-muted-foreground/30 mb-3" />

@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils";
 import { EmployeeCombobox } from "@/components/employees/EmployeeCombobox";
 import { HikvisionSetupCard } from "@/components/biometric/HikvisionSetupCard";
 import { DeviceProtocolLog } from "@/components/biometric/DeviceProtocolLog";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 type Tab = "locations_devices" | "logs" | "adms" | "hikvision";
 
@@ -757,9 +758,7 @@ export default function BiometricPage() {
               )}
 
               {locLoading ? (
-                <div className="flex justify-center py-12">
-                  <Loader2 className="w-8 h-8 animate-spin text-[#024BAB]" />
-                </div>
+                <ContentSkeleton />
               ) : locations.length === 0 ? (
                 <div className="text-center py-12 bg-white border-2 border-black">
                   <MapPin className="w-12 h-12 text-gray-300 mx-auto mb-3" />
@@ -934,9 +933,7 @@ export default function BiometricPage() {
                     )}
 
                     {devLoading ? (
-                      <div className="flex justify-center py-8">
-                        <Loader2 className="w-6 h-6 animate-spin text-[#024BAB]" />
-                      </div>
+                      <ContentSkeleton rows={3} />
                     ) : (
                       <div className="bg-white border-2 border-black overflow-auto">
                         <table className="w-full text-sm">
@@ -1507,9 +1504,7 @@ export default function BiometricPage() {
                 </div>
 
                 {logsLoading ? (
-                  <div className="flex justify-center py-12">
-                    <Loader2 className="w-8 h-8 animate-spin text-[#024BAB]" />
-                  </div>
+                  <ContentSkeleton />
                 ) : logs.length === 0 ? (
                   <div className="text-center py-12 bg-white border-2 border-black">
                     <Activity className="w-12 h-12 text-gray-300 mx-auto mb-3" />
@@ -1793,9 +1788,7 @@ export default function BiometricPage() {
                     </div>
 
                     {admsEmpLoading ? (
-                      <div className="p-8 text-center">
-                        <Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" />
-                      </div>
+                      <ContentSkeleton rows={3} />
                     ) : (
                       <div className="overflow-x-auto">
                         <table className="w-full text-sm">
@@ -2010,9 +2003,7 @@ export default function BiometricPage() {
                       </button>
                     </div>
                     {cmdLoading ? (
-                      <div className="p-6 text-center">
-                        <Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-400" />
-                      </div>
+                      <ContentSkeleton rows={3} />
                     ) : commands.length === 0 ? (
                       <p className="p-6 text-sm text-gray-400 text-center">
                         No commands yet — sync an employee to create one.
