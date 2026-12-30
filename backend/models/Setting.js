@@ -48,6 +48,8 @@ const settingSchema = new mongoose.Schema(
     idCardTemplate: { type: mongoose.Schema.Types.Mixed, default: null },
     // Payslip design; null = built-in cheque. Validated by utils/payslipTemplate.js before it is saved.
     payslipTemplate: { type: mongoose.Schema.Types.Mixed, default: null },
+    // Offer / appointment letter design; null = built-in letterhead. Same validator file.
+    letterTemplate: { type: mongoose.Schema.Types.Mixed, default: null },
     chequeLogoX: { type: Number, default: 10 },
     chequeLogoY: { type: Number, default: 20 },
     chequeLogoW: { type: Number, default: 60 },

@@ -96,7 +96,12 @@ import {
   payrollAPI,
   attendanceAPI,
   leaveAPI,
+  offerLetterAPI,
 } from '../api/api';
+import OfferLetterOption, {
+  OfferLetterChoice,
+  sentSummary,
+} from '../components/OfferLetterOption';
 import { Employee } from '../types/hrms';
 import { C, useResponsive } from '../theme';
 import { useAuth } from '../contexts/AuthContext';
@@ -135,7 +140,7 @@ const IMPORT_COLS: [string, string, string][] = [
   ['employmentType', 'Employment Type', 'full_time'],
   ['gender', 'Gender', 'male'],
   ['salary', 'Salary', '35000'],
-  ['password', 'Password', 'hrms@123'],
+  ['password', 'Password', 'Kqmvze#482'],
   ['shiftName', 'Shift Name', 'Morning Shift'],
   ['dateOfBirth', 'Date of Birth', '1995-06-20'],
   ['address', 'Address', '123 Main St, Mumbai'],
@@ -545,6 +550,7 @@ export default function EmployeesScreen() {
   const [actionRecords, setActionRecords] = useState<any[]>([]);
   const [actionRecordsLoading, setActionRecordsLoading] = useState(false);
   const [sameAddress, setSameAddress] = useState(true);
+  const [offer, setOffer] = useState<OfferLetterChoice | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -668,6 +674,7 @@ export default function EmployeesScreen() {
     setFormDirty(false);
     setFormErrors({});
     setSameAddress(true);
+    setOffer(null);
     setActiveTab(0);
     setShowForm(true);
   };
@@ -949,6 +956,25 @@ export default function EmployeesScreen() {
           Alert.alert(
             'Documents',
             `Employee saved but the documents could not be uploaded (${e.message}). You can retry by editing the employee.`,
+          );
+        }
+      }
+      // The employee is already saved, so a problem with the letter is only reported.
+      if (!editingEmp && savedId && offer) {
+        try {
+          const r: any = await offerLetterAPI.issue(offer.templateId, {
+            employeeId: savedId,
+            save: true,
+            send: offer.send,
+          });
+          Alert.alert(
+            'Offer letter',
+            `Employee added. Offer letter saved.${sentSummary(r.data.sent)}`,
+          );
+        } catch (e: any) {
+          Alert.alert(
+            'Offer letter',
+            `Employee added, but the offer letter was not made: ${e.message}. You can issue it from Letters.`,
           );
         }
       }
@@ -4457,6 +4483,14 @@ export default function EmployeesScreen() {
                       );
                     })()}
                   </>
+                )}
+
+                {activeTab === TABS.length - 1 && !editingEmp && (
+                  <OfferLetterOption
+                    draft={{ ...form, salary: form.monthlySalary }}
+                    value={offer}
+                    onChange={setOffer}
+                  />
                 )}
 
                 {/* Nav + Submit */}

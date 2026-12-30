@@ -1,42 +1,27 @@
 const asyncHandler = require("express-async-handler");
 const OfferLetter = require("../models/OfferLetter");
+const { DEFAULT_TEMPLATES } = OfferLetter;
+const Setting = require("../models/Setting");
 const bodyFor = require("../utils/bodyFor");
+const crypto = require("crypto");
 const fs = require("fs");
+const mongoose = require("mongoose");
 const path = require("path");
 const Employee = require("../models/Employee");
 const Company = require("../models/Company");
 const Department = require("../models/Department");
 const ExitManagement = require("../models/ExitManagement");
 const EmployeeDocument = require("../models/EmployeeDocument");
-const { encryptFile } = require("../utils/docVault");
+const { encryptBuffer } = require("../utils/docVault");
+const { logAudit } = require("../utils/auditLogger");
+const { canPrint, generateLetterPdf } = require("../services/pdfService");
+const { sendLetterWhatsApp } = require("../services/whatsappService");
+const { sendLetterEmail } = require("../services/notificationService");
 const {
   letterValues,
   fillTemplate,
   docTypeFor,
 } = require("../utils/letterTemplate");
-
-const DEFAULT_TEMPLATES = [
-  {
-    name: "Standard Offer Letter",
-    forRole: "All",
-    body: "Dear {{name}},\n\nWe are pleased to offer you the position of {{designation}} at {{company}}.\n\nYour starting date will be {{joiningDate}} and your CTC will be ₹{{ctc}} per annum.\n\nKindly sign and return this letter as acceptance.\n\nWarm regards,\nHR Team",
-  },
-  {
-    name: "Appointment Letter",
-    forRole: "All",
-    body: "Dear {{name}},\n\nThis is to confirm your appointment as {{designation}} effective {{joiningDate}}.\n\nYour employment is subject to our standard terms and conditions.\n\nHR Team",
-  },
-  {
-    name: "Experience Certificate",
-    forRole: "All",
-    body: "To Whom It May Concern,\n\nThis is to certify that {{name}} (ID: {{empId}}) has worked with us as {{designation}} from {{fromDate}} to {{toDate}}.\n\nWe wish them the best in their future endeavors.\n\nHR Team",
-  },
-  {
-    name: "Relieving Letter",
-    forRole: "All",
-    body: "Dear {{name}},\n\nThis is to acknowledge that you have been relieved from your duties as {{designation}} effective {{exitDate}}.\n\nWe thank you for your contribution and wish you success.\n\nHR Team",
-  },
-];
 
 const getOfferLetters = asyncHandler(async (req, res) => {
   let letters = await OfferLetter.find({ company: req.user.company }).sort({
@@ -77,11 +62,41 @@ const deleteOfferLetter = asyncHandler(async (req, res) => {
   res.json({ success: true, message: "Deleted" });
 });
 
-// Fill a template for an employee (or a candidate, via `values`). With `save`, the letter is
-// also stored in the employee's documents so they can open it.
+// How a letter can reach the employee. Each returns nothing on success and throws with a reason HR can read.
+const CHANNELS = {
+  whatsapp: async ({ employee, letter, pdf, company }) => {
+    if (!employee.phone) throw new Error("employee has no phone number");
+    await sendLetterWhatsApp(employee.phone, { ...letter, firstName: employee.firstName }, company, pdf);
+  },
+  email: async ({ employee, letter, pdf }) => {
+    const to = employee.personalEmail || employee.email;
+    if (!to) throw new Error("employee has no email address");
+    await sendLetterEmail({ to, name: employee.firstName, ...letter, pdf });
+  },
+};
+
+// The server drops a request at 30s; answer before that, or HR sees an error for a letter that was saved.
+const SEND_LIMIT_MS = 20000;
+const inTime = (job) => {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("no reply in time, check with the employee before sending again")),
+      SEND_LIMIT_MS,
+    );
+  });
+  return Promise.race([job, late]).finally(() => clearTimeout(timer));
+};
+
+// Fill a template for an employee, or for someone not added yet (`draft`: the Add Employee form, or typed `values`).
+//   pdf: true       -> the designed PDF, nothing stored
+//   save: true      -> stored in the employee's documents
+//   send: [channel] -> stored, then sent; `sent` in the reply says what happened per channel
 const issueLetter = asyncHandler(async (req, res) => {
-  const { employeeId, values, save } = req.body;
+  const { employeeId, values, draft, pdf: wantsPdf } = req.body;
   const company = req.user.company;
+  const send = Object.keys(CHANNELS).filter((c) => [].concat(req.body.send || []).includes(c));
+  const save = req.body.save || send.length > 0;
   const template = await OfferLetter.findOne({ _id: req.params.id, company });
   if (!template) {
     res.status(404);
@@ -89,7 +104,6 @@ const issueLetter = asyncHandler(async (req, res) => {
   }
 
   let employee = null;
-  let department = null;
   let exit = null;
   if (employeeId) {
     employee = await Employee.findOne({ _id: employeeId, company });
@@ -97,27 +111,32 @@ const issueLetter = asyncHandler(async (req, res) => {
       res.status(404);
       throw new Error("Employee not found");
     }
-    if (employee.department)
-      department = (await Department.findOne({ _id: employee.department, company }))?.name;
     exit = await ExitManagement.findOne({ employee: employee._id, company }).sort({
       createdAt: -1,
     });
   }
+  const person = employee || { ...draft, employeeId: draft ? "(given on joining)" : "" };
+  const department =
+    person.department && mongoose.isValidObjectId(person.department)
+      ? (await Department.findOne({ _id: person.department, company }))?.name
+      : null;
 
+  const setting = await Setting.findOne({ company }).lean();
   const merged = letterValues({
-    employee,
+    employee: person,
     company: await Company.findById(company),
+    setting,
     department,
     exit,
   });
   for (const [k, v] of Object.entries(values || {})) {
-    if (String(v ?? "").trim()) merged[k] = v;
+    if (String(v ?? "").trim()) merged[k] = String(v);
   }
   const { content, missing } = fillTemplate(template.body, merged);
 
-  if (!save) return res.json({ success: true, data: { content, missing } });
+  if (!save && !wantsPdf) return res.json({ success: true, data: { content, missing } });
 
-  if (!employee) {
+  if (save && !employee) {
     res.status(400);
     throw new Error("Select an employee to save the letter");
   }
@@ -126,14 +145,21 @@ const issueLetter = asyncHandler(async (req, res) => {
     throw new Error(`Fill these first: ${missing.join(", ")}`);
   }
 
+  // Hindi and other scripts can't go in the PDF: keep those as text (as before) instead of storing "????".
+  const printable = canPrint(content);
+  if (!printable && (send.length || wantsPdf)) {
+    res.status(422);
+    throw new Error("The PDF supports English letters only. Use Print for this letter.");
+  }
+  const file = printable
+    ? Buffer.from(await generateLetterPdf({ ...merged, title: template.name, body: content }, setting))
+    : Buffer.from(content, "utf8");
+  if (!save) return res.type("application/pdf").send(file);
+
   const dir = path.resolve(__dirname, "../uploads/employee-docs");
   fs.mkdirSync(dir, { recursive: true });
-  const abs = path.join(
-    dir,
-    `${Date.now()}_${Math.random().toString(36).slice(2)}.txt`,
-  );
-  fs.writeFileSync(abs, content, "utf8");
-  encryptFile(abs); // confidential: never stored in plaintext
+  const abs = path.join(dir, `${Date.now()}_${crypto.randomUUID()}.${printable ? "pdf" : "txt"}`);
+  fs.writeFileSync(abs, encryptBuffer(file)); // confidential: never stored in plaintext
 
   const doc = await EmployeeDocument.create({
     company,
@@ -141,8 +167,8 @@ const issueLetter = asyncHandler(async (req, res) => {
     uploadedBy: req.user._id,
     name: `${template.name} - ${merged.name}`.slice(0, 200),
     docType: docTypeFor(template.name),
-    mimeType: "text/plain",
-    sizeBytes: Buffer.byteLength(content, "utf8"),
+    mimeType: printable ? "application/pdf" : "text/plain",
+    sizeBytes: file.length,
     filePath: path.relative(path.resolve(__dirname, "../"), abs).replace(/\\/g, "/"),
     generated: true,
   });
@@ -153,7 +179,23 @@ const issueLetter = asyncHandler(async (req, res) => {
     await exit.save();
   }
 
-  res.json({ success: true, data: { content, missing, documentId: doc._id } });
+  // The letter is saved by now, so a failed message is reported, not thrown.
+  const letter = { letterName: template.name, companyName: merged.company };
+  const sent = {};
+  await Promise.all(
+    send.map(async (c) => {
+      try {
+        await inTime(CHANNELS[c]({ employee, letter, pdf: file, company }));
+        sent[c] = { ok: true };
+      } catch (err) {
+        console.error(`[Letter] ${c} failed:`, err.message);
+        sent[c] = { ok: false, error: err.message };
+      }
+    }),
+  );
+  await logAudit(req, "letter_issued", "Employee", employee._id, { letter: template.name, sent });
+
+  res.json({ success: true, data: { content, missing, documentId: doc._id, sent } });
 });
 
 module.exports = {

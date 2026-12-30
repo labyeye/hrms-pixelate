@@ -25,6 +25,11 @@ import {
 } from 'lucide-react-native';
 import RNPrint from 'react-native-print';
 import { offerLetterAPI, employeeAPI } from '../api/api';
+import {
+  Channel,
+  SendChannels,
+  sentSummary,
+} from '../components/OfferLetterOption';
 import { C, useResponsive } from '../theme';
 import { CENTER } from '../components/common/centerModal';
 
@@ -253,6 +258,7 @@ function IssueLetter({
   const [search, setSearch] = useState('');
   // null = not chosen yet, {} = new candidate
   const [person, setPerson] = useState<any>(null);
+  const [send, setSend] = useState<Channel[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [fields, setFields] = useState<string[]>([]);
   const [result, setResult] = useState({ content: '', missing: [] as string[] });
@@ -302,12 +308,16 @@ function IssueLetter({
   const save = async () => {
     setBusy(true);
     try {
-      await offerLetterAPI.issue(template._id, {
+      const r: any = await offerLetterAPI.issue(template._id, {
         employeeId: person._id,
         values,
         save: true,
+        send,
       });
-      Alert.alert('Saved', "Letter added to the employee's documents.");
+      Alert.alert(
+        'Saved',
+        `Letter added to the employee's documents.${sentSummary(r.data.sent)}`,
+      );
       onClose();
     } catch (e: any) {
       Alert.alert('Error', e.message);
@@ -384,12 +394,26 @@ function IssueLetter({
                   <Text style={s.primaryText}>Print / Save PDF</Text>
                 </TouchableOpacity>
                 {person._id && (
+                  <SendChannels
+                    phone={person.phone}
+                    email={person.personalEmail || person.email}
+                    value={send}
+                    onChange={setSend}
+                  />
+                )}
+                {person._id && (
                   <TouchableOpacity
                     style={[s.row, incomplete && s.disabled]}
                     onPress={save}
                     disabled={incomplete || busy}
                   >
-                    <Text style={s.btnText}>Save to Employee Documents</Text>
+                    <Text style={s.btnText}>
+                      {busy
+                        ? 'Please wait…'
+                        : send.length
+                        ? 'Save & Send'
+                        : 'Save to Employee Documents'}
+                    </Text>
                   </TouchableOpacity>
                 )}
               </>

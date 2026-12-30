@@ -9,12 +9,13 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
 ).toString();
 
 type El = {
-  kind: "field" | "text" | "logo" | "line";
+  kind: "field" | "text" | "logo" | "line" | "body";
   field: string;
   text: string;
   x: number;
   y: number; // text baseline, points from the top
   w: number;
+  h: number; // body only
   size: number;
   bold: boolean;
   color: string;
@@ -30,6 +31,7 @@ const blankEl = (over: Partial<El>): El => ({
   x: 40,
   y: 40,
   w: 0,
+  h: 0,
   size: 11,
   bold: false,
   color: "#000000",
@@ -41,7 +43,29 @@ const blankEl = (over: Partial<El>): El => ({
 const btn = "border-2 border-black px-3 py-1.5 text-xs font-bold bg-white hover:bg-[#024BAB]/10 disabled:opacity-50";
 const input = "w-full border-2 border-black px-2 py-1 text-xs bg-white";
 
-export function PayslipDesigner() {
+const COPY = {
+  payslip: {
+    title: "Payslip designer",
+    key: "payslipTemplate",
+    values: "Salary / employee value…",
+    saved: "Payslip design saved",
+    restored: "Default cheque restored",
+    reset: "Remove your design and use the default cheque?",
+    help: "Saved design is used for WhatsApp and downloads.",
+  },
+  letter: {
+    title: "Letter designer",
+    key: "letterTemplate",
+    values: "Company / employee value…",
+    saved: "Letter design saved",
+    restored: "Default letterhead restored",
+    reset: "Remove your design and use the default letterhead?",
+    help: "The blue box is where the letter text prints; text that doesn't fit continues on a new page with the same design. Edit the wording in Manage > Letter Templates. Used for every letter you issue.",
+  },
+};
+
+export function PayslipDesigner({ kind = "payslip" }: { kind?: "payslip" | "letter" }) {
+  const copy = COPY[kind];
   const { toast } = useToast();
   const [tpl, setTpl] = useState<Template | null>(null);
   const [meta, setMeta] = useState<{ fields: Record<string, string>; sample: Record<string, string>; def: Template }>();
@@ -54,17 +78,17 @@ export function PayslipDesigner() {
   const wrap = useRef<HTMLDivElement>(null);
   const drag = useRef<{ i: number; sx: number; sy: number; x: number; y: number } | null>(null);
 
-  const fail = (e: any) => toast({ title: "Payslip designer", description: e.message, variant: "destructive" });
+  const fail = (e: any) => toast({ title: copy.title, description: e.message, variant: "destructive" });
 
   useEffect(() => {
     settingsAPI
-      .payslipTemplate()
+      .payslipTemplate(kind)
       .then(({ data }) => {
         setTpl(data.template);
         setMeta({ fields: data.fields, sample: data.sample, def: data.defaultTemplate });
       })
       .catch(fail);
-  }, []);
+  }, [kind]);
 
   // Background: the server renders it (no elements), pdf.js paints it on the canvas.
   const bg = tpl?.bg;
@@ -120,16 +144,16 @@ export function PayslipDesigner() {
 
   const save = (template: Template | null) =>
     run(async () => {
-      await settingsAPI.update({ payslipTemplate: template });
+      await settingsAPI.update({ [copy.key]: template });
       if (!template) setTpl(meta.def);
       setDirty(false);
-      toast({ title: template ? "Payslip design saved" : "Default cheque restored" });
+      toast({ title: template ? copy.saved : copy.restored });
     });
 
   const preview = () => {
     const tab = window.open("", "_blank"); // open inside the click, or popup blockers stop it
     run(async () => {
-      const bytes = await settingsAPI.payslipPreview(tpl);
+      const bytes = await settingsAPI.payslipPreview(tpl, kind);
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
       if (tab) tab.location.href = url;
     });
@@ -137,7 +161,7 @@ export function PayslipDesigner() {
 
   const el = sel === null ? null : tpl.elements[sel];
   const label = (e: El) =>
-    e.kind === "logo" ? "LOGO" : e.kind === "line" ? "" : e.kind === "text" ? e.text || "Text" : e.text + (meta.sample[e.field] ?? "");
+    e.kind === "body" ? meta.sample.body : e.kind === "logo" ? "LOGO" : e.kind === "line" ? "" : e.kind === "text" ? e.text || "Text" : e.text + (meta.sample[e.field] ?? "");
 
   return (
     <div className="space-y-3">
@@ -156,14 +180,14 @@ export function PayslipDesigner() {
           />
         </label>
         <button className={btn} onClick={() => change({ ...tpl, bg: "blank" })}>Blank A4</button>
-        <button className={btn} onClick={() => change({ ...tpl, bg: "cheque" })}>Cheque</button>
+        {kind === "payslip" && <button className={btn} onClick={() => change({ ...tpl, bg: "cheque" })}>Cheque</button>}
         <span className="flex-1" />
         <button className={btn} disabled={busy} onClick={preview}>Preview PDF</button>
-        <button className={btn} disabled={busy} onClick={() => confirm("Remove your design and use the default cheque?") && save(null)}>Reset</button>
+        <button className={btn} disabled={busy} onClick={() => confirm(copy.reset) && save(null)}>Reset</button>
         <button className={`${btn} !bg-[#024BAB] text-white`} disabled={busy || !dirty} onClick={() => save(tpl)}>Save design</button>
       </div>
       <p className="text-xs text-gray-600">
-        Add a value, then drag it where it should print. Arrow keys move the selected item (Shift = 10 pt), Delete removes it. Saved design is used for WhatsApp and downloads.
+        Add a value, then drag it where it should print. Arrow keys move the selected item (Shift = 10 pt), Delete removes it. {copy.help}
       </p>
 
       <div className="flex flex-col lg:flex-row gap-3">
@@ -182,13 +206,14 @@ export function PayslipDesigner() {
               if (move[ev.key]) {
                 ev.preventDefault();
                 patch(sel, { x: el.x + move[ev.key][0], y: el.y + move[ev.key][1] });
-              } else if (ev.key === "Delete" || ev.key === "Backspace") remove(sel);
+              } else if ((ev.key === "Delete" || ev.key === "Backspace") && el.kind !== "body") remove(sel);
             }}
           >
             <canvas ref={canvas} className="absolute inset-0 w-full h-full" />
             {tpl.elements.map((e, i) => {
-              const isText = e.kind === "text" || e.kind === "field";
-              const shift = isText && !e.spacing ? (e.align === "right" ? "-100%" : e.align === "center" ? "-50%" : "0") : "0";
+              const isText = e.kind === "text" || e.kind === "field" || e.kind === "body";
+              const bodyH = e.h || page.h - e.y - 50;
+              const shift = isText && e.kind !== "body" && !e.spacing ? (e.align === "right" ? "-100%" : e.align === "center" ? "-50%" : "0") : "0";
               return (
                 <div
                   key={i}
@@ -199,16 +224,17 @@ export function PayslipDesigner() {
                     transform: `translateX(${shift})`,
                     fontFamily: "Helvetica, Arial, sans-serif",
                     fontSize: e.size * scale,
-                    lineHeight: 1.27,
+                    lineHeight: e.kind === "body" ? 1.45 : 1.27,
                     fontWeight: e.bold ? 700 : 400,
                     color: e.color,
                     textAlign: e.align,
                     width: e.kind === "logo" || e.kind === "line" ? (e.w || (e.kind === "logo" ? 60 : 100)) * scale : e.w ? e.w * scale : undefined,
-                    height: e.kind === "logo" ? (e.w || 60) * scale : undefined,
-                    whiteSpace: e.w ? "normal" : "pre",
+                    height: e.kind === "logo" ? (e.w || 60) * scale : e.kind === "body" ? bodyH * scale : undefined,
+                    overflow: e.kind === "body" ? "hidden" : undefined,
+                    whiteSpace: e.kind === "body" ? "pre-wrap" : e.w ? "normal" : "pre",
                     borderTop: e.kind === "line" ? `2px solid ${e.color}` : undefined,
                     minHeight: e.kind === "line" ? 6 : undefined,
-                    background: e.kind === "logo" ? "rgba(2,75,171,.12)" : undefined,
+                    background: e.kind === "logo" ? "rgba(2,75,171,.12)" : e.kind === "body" ? "rgba(2,75,171,.05)" : undefined,
                   }}
                   onPointerDown={(ev) => {
                     ev.stopPropagation();
@@ -242,7 +268,7 @@ export function PayslipDesigner() {
           <div>
             <p className="font-bold mb-1">Add</p>
             <select className={input} value="" onChange={(ev) => add({ kind: "field", field: ev.target.value })}>
-              <option value="" disabled>Salary / employee value…</option>
+              <option value="" disabled>{copy.values}</option>
               {Object.entries(meta.fields).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
@@ -256,7 +282,7 @@ export function PayslipDesigner() {
 
           {el && sel !== null && (
             <div className="border-2 border-black p-2 space-y-2">
-              <p className="font-bold">{el.kind === "field" ? meta.fields[el.field] : el.kind.toUpperCase()}</p>
+              <p className="font-bold">{el.kind === "field" ? meta.fields[el.field] : el.kind === "body" ? "Letter text" : el.kind.toUpperCase()}</p>
               {(el.kind === "text" || el.kind === "field") && (
                 <label className="block">
                   {el.kind === "field" ? "Text before the value" : "Text"}
@@ -267,10 +293,11 @@ export function PayslipDesigner() {
                 {([
                   ["x", "X"],
                   ["y", "Y"],
-                  ["w", el.kind === "logo" || el.kind === "line" ? "Width" : "Wrap width"],
+                  ["w", el.kind === "text" || el.kind === "field" ? "Wrap width" : "Width"],
+                  ["h", "Height"],
                   ["size", "Font size"],
                   ["spacing", "Letter boxes"],
-                ] as const).map(([key, name]) => (
+                ] as const).filter(([key]) => (key === "h" ? el.kind === "body" : key !== "spacing" || el.kind !== "body")).map(([key, name]) => (
                   <label key={key}>
                     {name}
                     <input type="number" min={0} className={input} value={el[key]} onChange={(ev) => patch(sel, { [key]: Number(ev.target.value) })} />
@@ -291,7 +318,7 @@ export function PayslipDesigner() {
                   <button className={`${btn} ${el.bold ? "!bg-[#024BAB] text-white" : ""}`} onClick={() => patch(sel, { bold: !el.bold })}>B</button>
                 </div>
               )}
-              <button className={`${btn} w-full text-red-600`} onClick={() => remove(sel)}>Remove</button>
+              {el.kind !== "body" && <button className={`${btn} w-full text-red-600`} onClick={() => remove(sel)}>Remove</button>}
             </div>
           )}
         </div>

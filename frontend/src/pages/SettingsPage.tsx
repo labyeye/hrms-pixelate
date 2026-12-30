@@ -1010,7 +1010,9 @@ export default function SettingsPage() {
     if (!ok) return;
     try {
       setSaving(true);
-      await settingsAPI.update(settings);
+      // Designs are saved by their own designers; the copies loaded with this page may be old.
+      const { idCardTemplate, payslipTemplate, letterTemplate, ...rest } = settings;
+      await settingsAPI.update(rest);
       setActionModal({
         show: true,
         type: "success",
@@ -1047,6 +1049,7 @@ export default function SettingsPage() {
         { id: "bank", label: "Bank Details", icon: Landmark },
         { id: "id_card", label: "ID Card Designer", icon: IdCard },
         { id: "payslip", label: "Payslip Designer", icon: IdCard },
+        { id: "letter", label: "Offer Letter Designer", icon: IdCard },
       ],
     },
     {
@@ -2377,7 +2380,9 @@ export default function SettingsPage() {
               "two_factor",
               "phone_verify",
               "account_security",
-              "id_card", // the designer has its own Save button
+              "id_card", // the designers have their own Save button
+              "payslip",
+              "letter",
             ].includes(activeTab) && (
               <div className="border-t-2 border-black p-4 flex justify-end bg-gray-50/50">
                 <button
@@ -2408,6 +2413,12 @@ export default function SettingsPage() {
             {activeTab === "payslip" && (
               <div className="p-4">
                 <PayslipDesigner />
+              </div>
+            )}
+
+            {activeTab === "letter" && (
+              <div className="p-4">
+                <PayslipDesigner kind="letter" />
               </div>
             )}
 

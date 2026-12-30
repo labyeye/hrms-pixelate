@@ -489,10 +489,15 @@ export const performanceAPI = {
 };
 
 export const settingsAPI = {
-  payslipTemplate: () =>
-    request<{ success: boolean; data: any }>("/settings/payslip-template"),
-  payslipPreview: async (template: unknown): Promise<ArrayBuffer> => {
-    const res = await fetch(`${BASE_URL}/settings/payslip-preview`, {
+  payslipTemplate: (kind = "payslip") =>
+    request<{ success: boolean; data: any }>(
+      `/settings/payslip-template?for=${kind}`,
+    ),
+  payslipPreview: async (
+    template: unknown,
+    kind = "payslip",
+  ): Promise<ArrayBuffer> => {
+    const res = await fetch(`${BASE_URL}/settings/payslip-preview?for=${kind}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -500,7 +505,10 @@ export const settingsAPI = {
       },
       body: JSON.stringify({ template }),
     });
-    if (!res.ok) throw new Error("Preview failed");
+    if (!res.ok)
+      throw new Error(
+        (await res.json().catch(() => null))?.message || "Preview failed",
+      );
     return res.arrayBuffer();
   },
   uploadPayslipBackground: async (file: File): Promise<string> => {
@@ -1070,6 +1078,21 @@ export const offerLetterAPI = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  pdf: async (id: string, body: object): Promise<Blob> => {
+    const res = await fetch(`${BASE_URL}/offer-letters/${id}/issue`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${getToken()}`,
+      },
+      body: JSON.stringify({ ...body, pdf: true }),
+    });
+    if (!res.ok)
+      throw new Error(
+        (await res.json().catch(() => null))?.message || "Preview failed",
+      );
+    return res.blob();
+  },
 };
 
 export const transactionAPI = {
@@ -1405,9 +1428,9 @@ export const legalAPI = {
 
 // Permission for the Nesto assistant (backend /api/nesto). Used by pages/ConnectNestoPage.
 export const nestoAPI = {
-  authorize: (challenge: string, state: string) =>
+  authorize: (challenge: string, state: string, write: boolean) =>
     request("/nesto/authorize", {
       method: "POST",
-      body: JSON.stringify({ challenge, state }),
+      body: JSON.stringify({ challenge, state, write }),
     }),
 };

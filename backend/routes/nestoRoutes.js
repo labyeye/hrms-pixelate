@@ -8,9 +8,10 @@ const Holiday = require("../models/Holiday");
 const Leave = require("../models/Leave");
 const Payroll = require("../models/Payroll");
 require("../models/Subscription");
+const { createEmployee } = require("../controllers/employeeController");
 const { mount, fail } = require("../utils/nestoConnect");
 
-// Read-only data for Nesto. Only the fields listed here leave NestHR: never salary of one person, bank, PAN,
+// Data for Nesto, and one change: adding an employee after the person presses Confirm in Nesto. Only the fields listed here leave NestHR: never salary of one person, bank, PAN,
 // Aadhaar, PF, leave reasons, documents or face data.
 const router = express.Router();
 const HR = ["super_admin", "hr_manager"];
@@ -239,6 +240,58 @@ router.get(
       },
     });
   }),
+);
+
+// Adding an employee: same roles as POST /api/employees, and only when the person allowed it on the Connect page.
+const mayAdd = [
+  only(...HR),
+  (req, res, next) => {
+    if (!req.nestoWrite)
+      fail(res, 403, "Nesto may only read NestHR. In Nesto open Settings, disconnect NestHR and connect it again to allow adding employees.");
+    next();
+  },
+];
+const departmentsOf = (user) =>
+  Department.find({ company: user.company, status: { $ne: "inactive" } }).select("name").sort({ name: 1 }).lean();
+
+// Asked before the first question, so nobody types details that would be refused at the end.
+router.get(
+  "/employee-form",
+  ...mayAdd,
+  asyncHandler(async (req, res) => {
+    const departments = await departmentsOf(req.user);
+    res.json({ success: true, data: { departments: departments.map((d) => d.name) } });
+  }),
+);
+
+const EMPLOYEE_FIELDS = ["firstName", "lastName", "email", "phone", "designation", "joinDate", "salary", "employmentType"];
+router.post(
+  "/employees",
+  ...mayAdd,
+  asyncHandler(async (req, res, next) => {
+    const given = req.body || {};
+    // Only these fields: no role, password, bank or ID numbers. New people always get the "employee" role.
+    const body = {};
+    for (const k of EMPLOYEE_FIELDS) {
+      if (given[k] === undefined || given[k] === "") continue;
+      if (!["string", "number"].includes(typeof given[k])) fail(res, 400, `${k} is not valid.`);
+      body[k] = given[k];
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.joinDate) || isNaN(new Date(body.joinDate)))
+      fail(res, 400, "Joining date must be YYYY-MM-DD.");
+    if (given.department) {
+      const name = text(given.department).toLowerCase();
+      const found = (await departmentsOf(req.user)).find((d) => d.name.trim().toLowerCase() === name);
+      if (!found) fail(res, 400, "This department is not in NestHR.");
+      body.department = String(found._id);
+    }
+    req.body = body;
+    // Nesto needs only the new employee ID, not the whole record.
+    const send = res.json.bind(res);
+    res.json = (out) => send(out?.success ? { success: true, data: { employeeId: out.data.employeeId } } : out);
+    next();
+  }),
+  createEmployee, // the same checks, plan limit, login and audit log as the NestHR form
 );
 
 module.exports = router;

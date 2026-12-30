@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { employeeAPI, offerLetterAPI } from "@/services/api";
+import { openLetterPdf, sentSummary, type Channel } from "@/components/OfferLetterOption";
 
 const escapeHtml = (s: string) =>
   s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
 
-// The browser's print dialog also offers "Save as PDF" (and, unlike jsPDF, renders ₹).
+// For letters the PDF can't print (Hindi etc.): the browser's own print dialog, plain page.
 function printLetter(title: string, content: string) {
   const w = window.open("", "_blank");
   if (!w) return alert("Allow pop-ups to print the letter.");
@@ -31,6 +32,8 @@ export default function IssueLetterModal({
   const [fields, setFields] = useState<string[]>([]);
   const [result, setResult] = useState({ content: "", missing: [] as string[] });
   const [busy, setBusy] = useState(false);
+  const [send, setSend] = useState<Channel[]>([]);
+  const employee = employees.find((e) => e._id === employeeId);
 
   useEffect(() => {
     employeeAPI
@@ -61,8 +64,8 @@ export default function IssueLetterModal({
   const save = async () => {
     setBusy(true);
     try {
-      await offerLetterAPI.issue(template._id, { employeeId, values, save: true });
-      alert("Letter saved in the employee's documents.");
+      const r: any = await offerLetterAPI.issue(template._id, { employeeId, values, save: true, send });
+      alert(`Letter saved in the employee's documents.${sentSummary(r.data.sent)}`);
       onClose();
     } catch (e: any) {
       alert(e.message);
@@ -89,6 +92,7 @@ export default function IssueLetterModal({
               setEmployeeId(e.target.value);
               setValues({});
               setFields([]);
+              setSend([]);
             }}
             className="w-full border-2 border-black px-3 py-2 text-sm bg-white"
           >
@@ -116,10 +120,39 @@ export default function IssueLetterModal({
             {result.content}
           </pre>
         </div>
+        {employee && (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-5 pt-3 text-sm">
+            <span className="font-bold">Also send on</span>
+            {(
+              [
+                ["whatsapp", "WhatsApp", employee.phone],
+                ["email", "Email", employee.personalEmail || employee.email],
+              ] as [Channel, string, string | undefined][]
+            ).map(([id, name, to]) => (
+              <label key={id} className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  disabled={!to}
+                  checked={send.includes(id)}
+                  onChange={(e) =>
+                    setSend(e.target.checked ? [...send, id] : send.filter((c) => c !== id))
+                  }
+                />
+                {name} ({to || "not added"})
+              </label>
+            ))}
+          </div>
+        )}
         <div className="flex gap-3 p-5 border-t-2 border-black">
           <button
             disabled={incomplete}
-            onClick={() => printLetter(template.name, result.content)}
+            onClick={() =>
+              openLetterPdf(template._id, { employeeId: employeeId || undefined, values }).catch((e: any) =>
+                /English letters only/.test(e.message)
+                  ? printLetter(template.name, result.content)
+                  : alert(e.message),
+              )
+            }
             className="flex-1 bg-[#024BAB] text-white border-2 border-black py-2.5 text-sm font-bold disabled:opacity-40"
           >
             Print / Save PDF
@@ -129,7 +162,7 @@ export default function IssueLetterModal({
             onClick={save}
             className="flex-1 border-2 border-black py-2.5 text-sm font-bold disabled:opacity-40"
           >
-            Save to Employee Documents
+            {busy ? "Please wait…" : send.length ? "Save & Send" : "Save to Employee Documents"}
           </button>
         </div>
       </div>

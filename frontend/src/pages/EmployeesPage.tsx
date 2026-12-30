@@ -13,11 +13,17 @@ import {
   shiftAPI,
   payrollAPI,
   attendanceAPI,
+  offerLetterAPI,
 } from "@/services/api";
 import { Employee, Department } from "@/types/hrms";
 import { cn, formatDate } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { PrintIdCardDialog } from "@/components/idcard/PrintIdCardDialog";
+import {
+  OfferLetterOption,
+  sentSummary,
+  type OfferLetterChoice,
+} from "@/components/OfferLetterOption";
 import {
   IdCard,
   Plus,
@@ -88,6 +94,16 @@ const TYPE_COLORS: Record<string, string> = {
     "border-2 bg-[#FA731C]/10 text-[#FA731C] border-[#FA731C] px-2 py-0.5",
   intern:
     "border-2 bg-[#00C48C]/10 text-[#00C48C] border-[#00C48C] px-2 py-0.5",
+};
+
+// A different first password for every employee, e.g. K7q4m9z#2t. Letters and digits alternate, so it can never hold a
+// series like "abc" or "123", which the server refuses.
+const starterPassword = () => {
+  const low = "abcdefghjkmnpqrstuvwxyz";
+  const digit = "23456789";
+  return ["ABCDEFGHJKMNPQRSTUVWXYZ", digit, low, digit, low, digit, low, "@#$%", digit, low]
+    .map((from) => from[crypto.getRandomValues(new Uint32Array(1))[0] % from.length])
+    .join("");
 };
 
 const FORM_TABS = ["Basic Info", "Attendance", "Salary", "Other Info"];
@@ -178,7 +194,7 @@ const EMPTY_FORM: EmployeeFormData = {
   salary: "",
   gender: "male",
   status: "active",
-  password: "hrms@123",
+  password: "",
   avatar: "",
   panNumber: "",
   aadharNumber: "",
@@ -309,6 +325,7 @@ export default function EmployeesPage() {
   const [pendingFace, setPendingFace] = useState<File | null>(null);
   const faceEnrollInputRef = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
+  const [offer, setOffer] = useState<OfferLetterChoice | null>(null);
   const { withOtp, otpModal } = useDocOtp();
   const [sameAddress, setSameAddress] = useState(true);
   const [selectMode, setSelectMode] = useState(false);
@@ -415,7 +432,8 @@ export default function EmployeesPage() {
   const openAdd = () => {
     setEditEmp(null);
     setPendingFace(null);
-    setForm(EMPTY_FORM);
+    setOffer(null);
+    setForm({ ...EMPTY_FORM, password: starterPassword() });
     setDocFiles({});
     setAvatarPreview(null);
     setSameAddress(true);
@@ -656,15 +674,29 @@ export default function EmployeesPage() {
         setDocFiles({});
       }
 
+      // Optional offer letter. The employee is already saved, so a problem here is only reported.
+      let offerNote = "";
+      if (!editEmp && savedId && offer) {
+        offerNote = await offerLetterAPI
+          .issue(offer.templateId, { employeeId: savedId, save: true, send: offer.send })
+          .then((r: any) => ` Offer letter saved.${sentSummary(r.data.sent)}`)
+          .catch(
+            (e: any) =>
+              ` Offer letter was not made: ${e.message}. You can issue it from Manage > Letter Templates.`,
+          );
+        setOffer(null);
+      }
+
       setActionModal({
         show: true,
-        type: "success",
+        // a success box closes by itself in 2 seconds: anything HR must act on has to stay
+        type: faceFailed || / not (sent|made):/.test(offerNote) ? "error" : "success",
         title: editEmp ? "Employee Updated" : "Employee Created",
         message: editEmp
           ? "Employee information updated successfully."
-          : faceFailed
-            ? `Employee added, but face scan failed: ${faceFailed}. Reopen edit to scan again.`
-            : "New employee added successfully.",
+          : (faceFailed
+              ? `Employee added, but face scan failed: ${faceFailed}. Reopen edit to scan again.`
+              : "New employee added successfully.") + offerNote,
       });
       setTimeout(() => {
         setShowModal(false);
@@ -748,7 +780,7 @@ export default function EmployeesPage() {
       key: "password",
       label: "Password",
       required: false,
-      example: "hrms@123",
+      example: "Kqmvze#482",
     },
     {
       key: "shiftName",
@@ -1975,7 +2007,7 @@ export default function EmployeesPage() {
                               minLength={6}
                               title="Password must be at least 6 characters"
                               className="border-2 border-black w-full px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#024BAB]/30"
-                              placeholder="Min 6 characters (e.g. hrms@123)"
+                              placeholder="8+ characters, e.g. Kqmvze#482"
                             />
                           </div>
                           <div>
@@ -3515,6 +3547,13 @@ export default function EmployeesPage() {
                       </div>
                     </div>
                   </div>
+                )}
+                {formTab === FORM_TABS.length - 1 && !editEmp && (
+                  <OfferLetterOption
+                    draft={form}
+                    value={offer}
+                    onChange={setOffer}
+                  />
                 )}
               </div>
 

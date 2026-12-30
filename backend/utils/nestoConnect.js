@@ -6,7 +6,7 @@ const terms = require("./terms");
 const { protect } = require("../middleware/auth");
 
 // Lets a signed-in person connect Nesto (AI assistant) with one Allow click. Nesto never sees their password.
-// Same file in NestHR and NestLeads; only `accountOf` differs, in routes/nestoRoutes.js.
+// Same file in NestHR and NestLeads, except `write`, which only NestHR has. `accountOf` is in routes/nestoRoutes.js.
 // The token is random text, not a JWT, so `protect` rejects it: it opens nothing except /api/nesto.
 const CODE_MS = 60 * 1000;
 const TOKEN_MS = 30 * 24 * 3600 * 1000;
@@ -41,6 +41,7 @@ function mount(router, accountOf) {
       await NestoGrant.create({
         user: req.user._id,
         tokenVersion: req.user.tokenVersion || 0,
+        write: req.body.write === true,
         codeHash: hash(code),
         challenge,
         expiresAt: new Date(Date.now() + CODE_MS),
@@ -75,6 +76,7 @@ function mount(router, accountOf) {
       await NestoGrant.create({
         user: grant.user,
         tokenVersion: grant.tokenVersion,
+        write: grant.write,
         tokenHash: hash(token),
         expiresAt,
       });
@@ -102,6 +104,7 @@ function mount(router, accountOf) {
         fail(res, 401, "Not connected");
       req.user = user;
       req.nestoGrant = grant._id;
+      req.nestoWrite = grant.write === true;
       next();
     }),
   );

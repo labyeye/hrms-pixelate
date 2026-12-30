@@ -18,10 +18,12 @@ export default function ConnectNestoPage() {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const location = useLocation();
   const [params] = useSearchParams();
+  const [write, setWrite] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const challenge = params.get("challenge") || "";
   const state = params.get("state") || "";
+  const canAdd = user?.role === "super_admin" || user?.role === "hr_manager";
   // Another site must not show this page in a frame and trick people into pressing Allow.
   const framed = window.top !== window.self;
 
@@ -39,7 +41,7 @@ export default function ConnectNestoPage() {
     setBusy(true);
     setError("");
     try {
-      const { data } = await nestoAPI.authorize(challenge, state);
+      const { data } = await nestoAPI.authorize(challenge, state, canAdd && write);
       window.location.replace(data.redirect);
     } catch (err: any) {
       setError(err.message || "Something went wrong. Please try again.");
@@ -51,7 +53,7 @@ export default function ConnectNestoPage() {
     <main className="min-h-screen bg-[#F0F6FF] flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-md rounded-lg border-2 border-black bg-white p-6 shadow-[4px_4px_0px_#0a0a0a]">
         <img src={logo} alt="NestHR" className="h-10 w-auto" />
-        <h1 className="mt-5 text-xl font-bold">Allow Nesto to read your NestHR data?</h1>
+        <h1 className="mt-5 text-xl font-bold">Connect Nesto to your NestHR?</h1>
         <p className="mt-2 text-sm text-gray-600">
           Nesto is the AI assistant by Pixelate Nest. You are signed in as{" "}
           <strong className="text-black break-all">{user?.email}</strong>.
@@ -62,9 +64,23 @@ export default function ConnectNestoPage() {
             <li key={r}>{r}</li>
           ))}
         </ul>
+        {canAdd && (
+          <label className="mt-4 flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={write}
+              onChange={(e) => setWrite(e.target.checked)}
+            />
+            <span>
+              <strong>Also allow adding employees.</strong> Nesto shows you the details first, and adds the person only
+              after you press Confirm.
+            </span>
+          </label>
+        )}
         <h2 className="mt-5 text-sm font-bold">Nesto cannot</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
-          <li>Add, change or delete anything</li>
+          <li>{canAdd && write ? "Change or delete anything" : "Add, change or delete anything"}</li>
           <li>See the salary of one person, bank details, PAN or Aadhaar</li>
           <li>See your password</li>
         </ul>

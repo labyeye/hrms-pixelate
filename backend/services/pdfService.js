@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const https = require("https");
 const http = require("http");
-const { FIELDS, BG_FILE, defaultTemplate } = require("../utils/payslipTemplate");
+const { FIELDS, BG_FILE, defaultTemplate, defaultLetterTemplate } = require("../utils/payslipTemplate");
 
 const CHEQUE_PATH = path.join(
   __dirname,
@@ -88,11 +88,13 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
 
 // The built-in PDF fonts only cover Latin-1; anything else (₹, Devanagari…) would make pdf-lib throw.
 // ponytail: unsupported characters print as "?"; embed a Unicode TTF with fontkit if clients need Hindi.
+const BAD_CHARS = /[^\x20-\x7e\xa0-\xff–—‘’“”•]/g;
+const canPrint = (v) => !/[^\s₹\x20-\x7e\xa0-\xff–—‘’“”•]/.test(String(v ?? ""));
 const latin = (v) =>
   String(v ?? "")
     .replace(/₹/g, "Rs.")
     .replace(/[\r\n\t]+/g, " ")
-    .replace(/[^\x20-\x7e\xa0-\xff–—‘’“”•]/g, "?");
+    .replace(BAD_CHARS, "?");
 
 function payslipValues(payroll, employee, setting) {
   // IST, so the date isn't a day behind for India
@@ -166,7 +168,26 @@ async function backgroundDoc(bg) {
   return doc;
 }
 
-/** values: field name -> string. */
+function wrap(text, font, size, width) {
+  const lines = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const test = line ? `${line} ${word}` : word;
+    if (width && line && font.widthOfTextAtSize(test, size) > width) {
+      lines.push(line);
+      line = word;
+    } else line = test;
+  }
+  lines.push(line);
+  return lines;
+}
+
+const BODY_LEADING = 1.45;
+
+/**
+ * values: field name -> string; values.body is the letter text of a "body" element. A letter longer than its box
+ * continues on another page with the same design.
+ */
 async function renderPayslip(template, values, logo) {
   const pdfDoc = await backgroundDoc(template.bg);
   const page = pdfDoc.getPages()[0];
@@ -175,49 +196,62 @@ async function renderPayslip(template, values, logo) {
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
-  for (const el of template.elements) {
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(el.color.slice(i, i + 2), 16) / 255);
-    const color = rgb(r, g, b);
-    const x = box.x + el.x;
-    if (el.kind === "line") {
-      page.drawLine({ start: { x, y: top - el.y }, end: { x: x + (el.w || 100), y: top - el.y }, thickness: 0.8, color });
-      continue;
-    }
-    if (el.kind === "logo") {
-      try {
-        const bytes = await readLogo(logo);
-        if (!bytes) continue;
-        const img = await embed(pdfDoc, bytes);
-        const width = el.w || 60;
-        const height = (img.height / img.width) * width;
-        page.drawImage(img, { x, y: top - el.y - height, width, height });
-      } catch (err) {
-        console.warn("[pdfService] Logo embed failed:", err.message);
+  let rest = null; // letter text still to print
+  const draw = async (page) => {
+    for (const el of template.elements) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(el.color.slice(i, i + 2), 16) / 255);
+      const color = rgb(r, g, b);
+      const x = box.x + el.x;
+      if (el.kind === "line") {
+        page.drawLine({ start: { x, y: top - el.y }, end: { x: x + (el.w || 100), y: top - el.y }, thickness: 0.8, color });
+        continue;
       }
-      continue;
+      if (el.kind === "logo") {
+        try {
+          const bytes = await readLogo(logo);
+          if (!bytes) continue;
+          const img = await embed(pdfDoc, bytes);
+          const width = el.w || 60;
+          const height = (img.height / img.width) * width;
+          page.drawImage(img, { x, y: top - el.y - height, width, height });
+        } catch (err) {
+          console.warn("[pdfService] Logo embed failed:", err.message);
+        }
+        continue;
+      }
+      const f = el.bold ? boldFont : font;
+      if (el.kind === "body") {
+        const step = el.size * BODY_LEADING;
+        if (!rest)
+          rest = String(values.body ?? "")
+            .split(/\r?\n/)
+            .flatMap((p) => wrap(latin(p), f, el.size, el.w || box.width - 2 * el.x));
+        const height = el.h || box.height - el.y - 50;
+        const fits = Math.max(1, Math.floor(height / step));
+        rest.splice(0, fits).forEach((l, i) =>
+          page.drawText(l, { x, y: top - el.y - i * step, size: el.size, font: f, color }),
+        );
+        while (rest.length && !rest[0].trim()) rest.shift(); // no page that starts (or only has) blank lines
+        continue;
+      }
+      const text = latin(el.kind === "text" ? el.text : (el.text || "") + (values[el.field] ?? ""));
+      const put = (str, dx, y) => page.drawText(str, { x: dx, y: top - y, size: el.size, font: f, color });
+      if (el.spacing) {
+        [...text].forEach((c, i) => put(c, x + i * el.spacing, el.y));
+        continue;
+      }
+      wrap(text, f, el.size, el.w).forEach((l, i) => {
+        const width = f.widthOfTextAtSize(l, el.size);
+        const dx = el.align === "right" ? x - width : el.align === "center" ? x - width / 2 : x;
+        put(l, dx, el.y + i * el.size * 1.27);
+      });
     }
-    const f = el.bold ? boldFont : font;
-    const text = latin(el.kind === "text" ? el.text : (el.text || "") + (values[el.field] ?? ""));
-    const put = (str, dx, y) => page.drawText(str, { x: dx, y: top - y, size: el.size, font: f, color });
-    if (el.spacing) {
-      [...text].forEach((c, i) => put(c, x + i * el.spacing, el.y));
-      continue;
-    }
-    const lines = [];
-    let line = "";
-    for (const word of text.split(" ")) {
-      const test = line ? `${line} ${word}` : word;
-      if (el.w && line && f.widthOfTextAtSize(test, el.size) > el.w) {
-        lines.push(line);
-        line = word;
-      } else line = test;
-    }
-    lines.push(line);
-    lines.forEach((l, i) => {
-      const width = f.widthOfTextAtSize(l, el.size);
-      const dx = el.align === "right" ? x - width : el.align === "center" ? x - width / 2 : x;
-      put(l, dx, el.y + i * el.size * 1.27);
-    });
+  };
+  await draw(page);
+  while (rest?.length) {
+    const [next] = await pdfDoc.copyPages(await backgroundDoc(template.bg), [0]);
+    pdfDoc.addPage(next);
+    await draw(next);
   }
   return pdfDoc.save();
 }
@@ -228,4 +262,8 @@ async function generatePayslipPdf(payroll, employee, setting = {}) {
   return renderPayslip(template, payslipValues(payroll, employee, setting), setting.logoUrl);
 }
 
-module.exports = { generatePayslipPdf, renderPayslip, payslipValues, BG_DIR };
+/** A letter (offer, appointment…) on the company's letter design. `values`: letterValues() + title + body. */
+const generateLetterPdf = (values, setting) =>
+  renderPayslip(setting?.letterTemplate || defaultLetterTemplate(), values, setting?.logoUrl);
+
+module.exports = { canPrint, generateLetterPdf, generatePayslipPdf, renderPayslip, payslipValues, BG_DIR };

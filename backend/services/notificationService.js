@@ -425,7 +425,26 @@ async function sendLowCreditsEmail({ to, name, credits, zero }) {
   });
 }
 
+async function sendLetterEmail({ to, name, letterName, companyName, pdf }) {
+  const transporter = getTransporter();
+  if (!transporter) throw new Error("email is not set up on the server");
+  const from = companyName || process.env.SMTP_FROM_NAME || "NestHR";
+  try {
+    await transporter.sendMail({
+      from: { name: from, address: process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER },
+      to,
+      subject: `${letterName} - ${from}`,
+      text: `Dear ${name},\n\nPlease find your ${letterName} attached.\n\nIf you have any questions, please contact HR.\n\nRegards,\n${from}`,
+      attachments: [{ filename: `${letterName}.pdf`, content: pdf, contentType: "application/pdf" }],
+    });
+  } catch (err) {
+    console.error("[Email] sendLetterEmail:", err.code || "", err.message);
+    throw new Error("the email could not be sent");
+  }
+}
+
 module.exports = {
+  sendLetterEmail,
   sendOtpEmail,
   sendPaymentConfirmations,
   sendPasswordResetEmail,

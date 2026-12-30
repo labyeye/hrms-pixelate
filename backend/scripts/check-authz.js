@@ -10,18 +10,21 @@ const mongoose = require("mongoose");
 mongoose.set("bufferCommands", false);
 
 const User = require("../models/User");
+const { VERSION } = require("../utils/terms");
 const company = new mongoose.Types.ObjectId();
 const roles = {
   employee: {
     _id: new mongoose.Types.ObjectId(),
     role: "employee",
     status: "active",
+    termsVersion: VERSION,
     company,
   },
   hr: {
     _id: new mongoose.Types.ObjectId(),
     role: "hr_manager",
     status: "active",
+    termsVersion: VERSION,
     company,
   },
 };
@@ -87,6 +90,7 @@ const CASES = [
   ["DELETE", "/api/salary-heads/x", false],
   ["GET", "/api/offer-letters", false],
   ["POST", "/api/offer-letters", false],
+  ["POST", "/api/offer-letters/x/issue", false],
   ["GET", "/api/transactions", false],
   ["POST", "/api/transactions", false],
   ["PUT", "/api/transactions/x", false],

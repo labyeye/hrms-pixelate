@@ -6,9 +6,14 @@ const { sanitizeIdCardTemplate } = require("../utils/idCardTemplate");
 const { validateMagicBytes } = require("../middleware/upload");
 const {
   FIELDS,
+  LETTER_FIELDS,
   defaultTemplate,
+  defaultLetterTemplate,
   sanitizePayslipTemplate,
+  sanitizeLetterTemplate,
 } = require("../utils/payslipTemplate");
+const { letterValues, fillTemplate } = require("../utils/letterTemplate");
+const { DEFAULT_TEMPLATES } = require("../models/OfferLetter");
 const { renderPayslip, payslipValues } = require("../services/pdfService");
 
 const SAMPLE_PAYROLL = {
@@ -23,37 +28,62 @@ const SAMPLE_EMPLOYEE = {
   panNumber: "ABCDE1234F", uanNumber: "100200300400",
 };
 
-/** Design + field list + sample values for the payslip designer. */
+// The two PDFs a company can design. ?for=letter picks the letter, anything else the payslip.
+const DESIGNS = {
+  payslip: {
+    key: "payslipTemplate",
+    fields: FIELDS,
+    base: defaultTemplate,
+    clean: sanitizePayslipTemplate,
+    sample: (setting) => payslipValues(SAMPLE_PAYROLL, SAMPLE_EMPLOYEE, setting),
+  },
+  letter: {
+    key: "letterTemplate",
+    fields: LETTER_FIELDS,
+    base: defaultLetterTemplate,
+    clean: sanitizeLetterTemplate,
+    sample: (setting) => {
+      const values = letterValues({
+        employee: { ...SAMPLE_EMPLOYEE, salary: 30000, joinDate: new Date() },
+        setting,
+        department: SAMPLE_EMPLOYEE.department.name,
+      });
+      const { name, body } = DEFAULT_TEMPLATES[0];
+      return { ...values, title: name, body: fillTemplate(body, values).content };
+    },
+  },
+};
+const designOf = (req) => (req.query.for === "letter" ? DESIGNS.letter : DESIGNS.payslip);
+
+/** Design + field list + sample values for the payslip / letter designer. */
 const getPayslipTemplate = asyncHandler(async (req, res) => {
+  const d = designOf(req);
   const setting = (await Setting.findOne({ company: req.user.company }).lean()) || {};
   res.json({
     success: true,
     data: {
-      template: setting.payslipTemplate || defaultTemplate(setting),
-      isDefault: !setting.payslipTemplate,
-      defaultTemplate: defaultTemplate(setting),
-      fields: FIELDS,
-      sample: payslipValues(SAMPLE_PAYROLL, SAMPLE_EMPLOYEE, setting),
+      template: setting[d.key] || d.base(setting),
+      isDefault: !setting[d.key],
+      defaultTemplate: d.base(setting),
+      fields: d.fields,
+      sample: d.sample(setting),
     },
   });
 });
 
 /** A real PDF of an unsaved design with sample data (an empty element list gives just the background). */
 const previewPayslip = asyncHandler(async (req, res) => {
+  const d = designOf(req);
   const setting = (await Setting.findOne({ company: req.user.company }).lean()) || {};
   let template;
   try {
-    template = sanitizePayslipTemplate(req.body.template) || defaultTemplate(setting);
+    template = d.clean(req.body.template) || d.base(setting);
   } catch (e) {
     res.status(400);
     throw e;
   }
   assertOwnBackground(template, req.user.company, res);
-  const pdf = await renderPayslip(
-    template,
-    payslipValues(SAMPLE_PAYROLL, SAMPLE_EMPLOYEE, setting),
-    setting.logoUrl,
-  );
+  const pdf = await renderPayslip(template, d.sample(setting), setting.logoUrl);
   res.type("application/pdf").send(Buffer.from(pdf));
 });
 
@@ -62,7 +92,7 @@ function assertOwnBackground(template, company, res) {
   const { bg } = template;
   if (bg !== "cheque" && bg !== "blank" && !bg.startsWith(`ps_${company}_`)) {
     res.status(400);
-    throw new Error("Unknown payslip background");
+    throw new Error("Unknown background");
   }
 }
 
@@ -108,14 +138,15 @@ const updateSettings = asyncHandler(async (req, res) => {
       throw e;
     }
   }
-  if ("payslipTemplate" in update) {
+  for (const d of Object.values(DESIGNS)) {
+    if (!(d.key in update)) continue;
     try {
-      update.payslipTemplate = sanitizePayslipTemplate(update.payslipTemplate);
+      update[d.key] = d.clean(update[d.key]);
     } catch (e) {
       res.status(400);
       throw e;
     }
-    if (update.payslipTemplate) assertOwnBackground(update.payslipTemplate, company, res);
+    if (update[d.key]) assertOwnBackground(update[d.key], company, res);
   }
   const setting = await Setting.findOneAndUpdate(
     { company },

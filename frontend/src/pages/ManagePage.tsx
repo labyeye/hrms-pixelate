@@ -1,4 +1,5 @@
 import IssueLetterModal from "@/components/IssueLetterModal";
+import { PayslipDesigner } from "@/components/payslip/PayslipDesigner";
 import { useState, useEffect } from "react";
 import nesthrlogo from "../../assets/nesthr.png";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -1006,6 +1007,7 @@ function OfferLettersSection({ onBack }: { onBack: () => void }) {
   const [form, setForm] = useState({ name: "", forRole: "All", body: "" });
   const [preview, setPreview] = useState<any>(null);
   const [issuing, setIssuing] = useState<any>(null);
+  const [designing, setDesigning] = useState(false);
 
   const load = () => {
     setLoading(true);
@@ -1059,7 +1061,15 @@ function OfferLettersSection({ onBack }: { onBack: () => void }) {
         onAdd={openAdd}
         addLabel="Add Template"
       />
-      {loading ? (
+      <button
+        onClick={() => setDesigning(!designing)}
+        className="mb-4 border-2 border-black px-4 py-2 text-sm font-bold bg-white hover:bg-gray-50"
+      >
+        {designing ? "Back to templates" : "Design letterhead"}
+      </button>
+      {designing ? (
+        <PayslipDesigner kind="letter" />
+      ) : loading ? (
         <div className="flex justify-center py-12">
           <img src={nesthrlogo} alt="NestHR" className="h-16 w-auto" />
         </div>

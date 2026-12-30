@@ -127,6 +127,7 @@ async function sendTemplate(
   whatsappResult(companyId);
   if (hold) await credits.commit(hold, sent?.messages?.[0]?.id);
   if (hold?.free) WhatsAppDaily.count(companyId); // no ledger row for these: keep a daily total for usage metrics
+  return true; // Meta accepted it; the early returns above mean it was never sent
 }
 
 function postToMeta(phoneNumberId, accessToken, body) {
@@ -685,6 +686,40 @@ async function sendSalaryPaid(
   }
 }
 
+/**
+ * META TEMPLATE — neshr_letter   |  Category: UTILITY  |  Language: English (en)
+ *  HEADER → DOCUMENT (the letter PDF)
+ *  BODY   → Hi {{1}}, your {{2}} from {{3}} is attached. Please read it and contact HR if you have any questions.
+ *
+ * Unlike the other senders this one throws when nothing was sent: HR pressed "send" and must know.
+ */
+async function sendLetterWhatsApp(phone, { firstName, letterName, companyName }, companyId, pdf) {
+  const s = await getCompanySetting("whatsappEnabled", companyId);
+  if (!s) throw new Error("WhatsApp is off in Settings or not in your plan");
+  const filename = `${letterName.replace(/[^\w\- ]+/g, "").trim() || "Letter"}.pdf`;
+  const id = await uploadMediaToMeta(pdf, filename);
+  if (!id) throw new Error("WhatsApp did not accept the PDF");
+  let ok;
+  try {
+    ok = await sendTemplate(
+      phone,
+      "neshr_letter",
+      [firstName, letterName, companyName || "your company"],
+      s.whatsappLang || "en",
+      [{ type: "header", parameters: [{ type: "document", document: { id, filename } }] }],
+      companyId,
+    );
+  } catch (err) {
+    console.error("[WhatsApp] sendLetterWhatsApp:", err.message);
+    throw new Error(
+      /13200[01]/.test(err.message)
+        ? "the neshr_letter WhatsApp template is not approved yet"
+        : "WhatsApp rejected the message",
+    );
+  }
+  if (!ok) throw new Error("WhatsApp credits are finished or the daily limit is reached");
+}
+
 // ─── Attendance Status Notification (single template for all statuses) ────────
 
 const ATTENDANCE_STATUS_LABELS = {
@@ -1148,6 +1183,7 @@ module.exports = {
   sendLeaveAppliedHR,
   sendAttendanceStatus,
   sendSalaryPaid,
+  sendLetterWhatsApp,
   sendSubscriptionWA,
   sendLoanSubmitted,
   sendLoanApproved,

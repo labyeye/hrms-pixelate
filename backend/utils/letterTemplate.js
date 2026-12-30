@@ -12,7 +12,7 @@ const fmtDate = (d) =>
 const inr = (n) => (n ? Number(n).toLocaleString("en-IN") : "");
 
 // Values known from our own records. `salary` is stored monthly; `ctc` is per annum.
-function letterValues({ employee, company, department, exit }) {
+function letterValues({ employee, company, setting, department, exit }) {
   const e = employee || {};
   const leaving = e.exitDate || exit?.lastWorkingDay;
   return {
@@ -26,8 +26,8 @@ function letterValues({ employee, company, department, exit }) {
     toDate: fmtDate(leaving),
     salary: inr(e.salary),
     ctc: inr((e.salary || 0) * 12),
-    company: company?.name || "",
-    companyAddress: company?.address || "",
+    company: setting?.companyName || company?.name || "",
+    companyAddress: setting?.companyAddress || company?.address || "",
     date: fmtDate(new Date()),
   };
 }
