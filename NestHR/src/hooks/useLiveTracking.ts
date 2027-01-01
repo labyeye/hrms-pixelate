@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { AppState, DeviceEventEmitter } from 'react-native';
+import { AppState, DeviceEventEmitter, PermissionsAndroid, Platform } from 'react-native';
 import { getCurrentPosition } from '../utils/location';
 import { trackingAPI } from '../api/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -12,6 +12,16 @@ import {
 } from '../services/liveTracker';
 
 const CHECK_MS = 5 * 60 * 1000;
+
+/** Android never answers a location request made without permission, so don't make one. */
+async function canLocate() {
+  if (Platform.OS !== 'android') return true;
+  const { PERMISSIONS } = PermissionsAndroid;
+  return (
+    (await PermissionsAndroid.check(PERMISSIONS.ACCESS_FINE_LOCATION)) ||
+    (await PermissionsAndroid.check(PERMISSIONS.ACCESS_COARSE_LOCATION))
+  );
+}
 
 /**
  * Decides when the live tracker runs. It sends one location to the server; if the server
@@ -26,9 +36,12 @@ export function useLiveTracking() {
     if (!user || user.role === 'super_admin') return;
     let alive = true;
     let asked = false;
+    let running = false;
+    let again = false;
 
-    const check = async () => {
+    const checkOnce = async () => {
       try {
+        if (!(await canLocate())) return;
         const coords = await getCurrentPosition();
         if (!coords || !alive) return;
         const res: any = await trackingAPI.ping({
@@ -48,6 +61,20 @@ export function useLiveTracking() {
       } catch {
         // GPS timeout / offline: try again on the next check
       }
+    };
+
+    // One at a time: closing a permission popup also fires 'active'. A call made meanwhile runs afterwards.
+    const check = async () => {
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      do {
+        again = false;
+        await checkOnce();
+      } while (again && alive);
+      running = false;
     };
 
     askMissingPermissions(); // asks for what is still missing, at most once a day

@@ -70,9 +70,20 @@ function getPosition(options: {
   maximumAge: number;
 }): Promise<{ latitude: number; longitude: number; accuracy: number }> {
   return new Promise((resolve, reject) => {
+    // The library ignores `timeout` with Play Services, so without this it can wait forever
+    const timer = setTimeout(
+      () => reject({ code: 3, message: 'Could not get your location in time' }),
+      options.timeout,
+    );
     Geolocation.getCurrentPosition(
-      pos => resolve(pos.coords),
-      err => reject(err),
+      pos => {
+        clearTimeout(timer);
+        resolve(pos.coords);
+      },
+      err => {
+        clearTimeout(timer);
+        reject(err);
+      },
       options,
     );
   });

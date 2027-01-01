@@ -1,8 +1,11 @@
 package com.nesthr
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -14,8 +17,17 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.uimanager.ViewManager
 
-private fun run(ctx: Context, action: String? = null) =
-  ContextCompat.startForegroundService(ctx, Intent(ctx, TrackingService::class.java).setAction(action))
+private fun trackingIntent(ctx: Context, action: String? = null) =
+  Intent(ctx, TrackingService::class.java).setAction(action)
+
+private fun granted(ctx: Context, permission: String) =
+  ContextCompat.checkSelfPermission(ctx, permission) == PackageManager.PERMISSION_GRANTED
+
+/**
+ * Called while the app is open, so a plain start is allowed. After startForegroundService() Android kills the
+ * app if the service cannot go to the foreground; after startService() the service just stops.
+ */
+private fun run(ctx: Context, action: String? = null) = ctx.startService(trackingIntent(ctx, action))
 
 /** JS side: NativeModules.NestTracking */
 class TrackingModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx) {
@@ -76,8 +88,12 @@ class TrackingBootReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
     if (TrackingConfig.since(context) == 0L) return
+    // Without these Android refuses a location service started from the background, and kills the app for it
+    if (!granted(context, Manifest.permission.ACCESS_FINE_LOCATION) &&
+      !granted(context, Manifest.permission.ACCESS_COARSE_LOCATION)) return
+    if (Build.VERSION.SDK_INT >= 29 && !granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) return
     try {
-      run(context)
+      ContextCompat.startForegroundService(context, trackingIntent(context))
     } catch (e: Exception) {
       // background start refused: tracking resumes when the app is opened
     }
