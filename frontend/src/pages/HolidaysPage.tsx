@@ -36,6 +36,8 @@ interface Holiday {
   scope?: "all" | "departments" | "employees";
   departments?: string[];
   employees?: string[];
+  halfDay?: "first_half" | "second_half" | null;
+  halfDayTime?: string;
 }
 
 interface HolidayForm {
@@ -46,6 +48,8 @@ interface HolidayForm {
   departments: string[];
   employees: string[];
   notify?: boolean;
+  halfDay: "" | "first_half" | "second_half";
+  halfDayTime: string;
 }
 
 const EMPTY_FORM: HolidayForm = {
@@ -55,7 +59,20 @@ const EMPTY_FORM: HolidayForm = {
   scope: "all",
   departments: [],
   employees: [],
+  halfDay: "",
+  halfDayTime: "",
 };
+
+const time12 = (t: string) => {
+  const [h, m] = t.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+const halfLabel = (h: Pick<Holiday, "halfDay" | "halfDayTime">) =>
+  !h.halfDay
+    ? ""
+    : h.halfDay === "first_half"
+      ? `Half day: first half off${h.halfDayTime ? `, work starts ${time12(h.halfDayTime)}` : ""}`
+      : `Half day: second half off${h.halfDayTime ? `, work ends ${time12(h.halfDayTime)}` : ""}`;
 
 const TYPE_META = {
   national: {
@@ -215,7 +232,9 @@ export default function HolidaysPage() {
       title: editingId ? "Save changes?" : "Add this holiday?",
       description: editingId
         ? "This will update the holiday details."
-        : `Attendance of ${who} will be marked as holiday for this day.`,
+        : form.halfDay
+          ? `${who[0].toUpperCase()}${who.slice(1)} will work only the other half. They still punch in, and the free half is paid.`
+          : `Attendance of ${who} will be marked as holiday for this day.`,
     });
     if (!ok) return;
     setSaving(true);
@@ -267,6 +286,8 @@ export default function HolidaysPage() {
       scope: h.scope || "all",
       departments: (h.departments || []).map(String),
       employees: (h.employees || []).map(String),
+      halfDay: h.halfDay || "",
+      halfDayTime: h.halfDayTime || "",
     });
   };
 
@@ -320,12 +341,14 @@ export default function HolidaysPage() {
                   "Date (YYYY-MM-DD)",
                   "Type (national/optional/restricted)",
                   "Description",
+                  "Half day (first/second)",
                 ]}
                 example={[
                   "Republic Day",
                   `${year}-01-26`,
                   "national",
                   "Public holiday",
+                  "",
                 ]}
                 onRows={async (rows) => {
                   let ok = 0;
@@ -338,6 +361,9 @@ export default function HolidaysPage() {
                     const type = String(
                       r["Type (national/optional/restricted)"] || "national",
                     ).toLowerCase();
+                    const half = String(r["Half day (first/second)"] || "")
+                      .trim()
+                      .toLowerCase();
                     if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
                     try {
                       await holidayAPI.create({
@@ -347,6 +373,11 @@ export default function HolidaysPage() {
                           ? type
                           : "national",
                         description: String(r["Description"] || ""),
+                        halfDay: half.startsWith("first")
+                          ? "first_half"
+                          : half.startsWith("second")
+                            ? "second_half"
+                            : "",
                       });
                       ok++;
                     } catch {}
@@ -367,6 +398,7 @@ export default function HolidaysPage() {
                 },
                 { header: "Holiday", value: (h) => h.name },
                 { header: "Type", value: (h) => TYPE_META[h.type].label },
+                { header: "Half day", value: (h) => halfLabel(h) },
                 { header: "Description", value: (h) => h.description || "" },
                 {
                   header: "Status",
@@ -496,6 +528,7 @@ export default function HolidaysPage() {
                           !h.isActive && "opacity-50",
                         )}
                       >
+                        {h.halfDay ? "½ " : ""}
                         {h.name}
                       </span>
                     ))}
@@ -572,6 +605,11 @@ export default function HolidaysPage() {
                               ? `${h.employees?.length || 0} employee(s)`
                               : "All employees"}
                         </p>
+                        {h.halfDay && (
+                          <p className="text-xs font-bold text-black mt-0.5">
+                            {halfLabel(h)}
+                          </p>
+                        )}
                         {h.description && (
                           <p className="text-xs text-gray-600 mt-1">
                             {h.description}
@@ -632,6 +670,47 @@ export default function HolidaysPage() {
                       Restricted - limited to specific employees
                     </option>
                   </select>
+                  <select
+                    aria-label="Full day or half day"
+                    value={form.halfDay}
+                    onChange={(e) =>
+                      setForm((p) => ({
+                        ...p,
+                        halfDay: e.target.value as HolidayForm["halfDay"],
+                        halfDayTime: "",
+                      }))
+                    }
+                    className="w-full border-2 border-black px-3 py-2 text-sm font-medium bg-white focus:outline-none"
+                  >
+                    <option value="">Full day holiday</option>
+                    <option value="second_half">
+                      Half day - second half off (leave early)
+                    </option>
+                    <option value="first_half">
+                      Half day - first half off (come late)
+                    </option>
+                  </select>
+                  {form.halfDay && (
+                    <label className="block text-sm font-bold">
+                      {form.halfDay === "first_half"
+                        ? "Work starts at (optional)"
+                        : "Work ends at (optional)"}
+                      <input
+                        type="time"
+                        value={form.halfDayTime}
+                        onChange={(e) =>
+                          setForm((p) => ({
+                            ...p,
+                            halfDayTime: e.target.value,
+                          }))
+                        }
+                        className="mt-1 w-full border-2 border-black px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#024BAB]"
+                      />
+                      <span className="mt-1 block text-xs font-medium text-gray-600">
+                        Leave it empty to use the middle of each person's shift.
+                      </span>
+                    </label>
+                  )}
                   <select
                     value={form.scope}
                     onChange={(e) =>

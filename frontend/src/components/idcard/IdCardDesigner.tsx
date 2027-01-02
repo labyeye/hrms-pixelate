@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlignHorizontalJustifyCenter,
+  AlignHorizontalJustifyEnd,
+  AlignHorizontalJustifyStart,
   AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  AlignVerticalJustifyStart,
   ArrowDown,
   ArrowUp,
   Building2,
@@ -9,11 +13,14 @@ import {
   Database,
   Eye,
   EyeOff,
+  Grid3x3,
   Image as ImageIcon,
   ImagePlus,
   LayoutTemplate,
   Loader2,
+  Magnet,
   MoveHorizontal,
+  MoveVertical,
   Printer,
   QrCode,
   Redo2,
@@ -51,6 +58,7 @@ import {
   type IdCompany,
   type IdEl,
 } from "@/lib/idCard";
+import { guidesFor, placeOnCard, snapMove, snapResize, type Guide, type HPos, type VPos } from "@/lib/idCardSnap";
 import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const KIND_ICONS: Record<ElKind, typeof Type> = {
@@ -82,7 +90,22 @@ type Drag = {
   oy: number;
   ow: number;
   oh: number;
+  moved: boolean;
 };
+
+const SNAP_PX = 6; // how close on screen an edge must come before it sticks
+const GRID_MM = 5;
+
+const H_ALIGN = [
+  { pos: "left", label: "Left", Icon: AlignHorizontalJustifyStart },
+  { pos: "center", label: "Centre", Icon: AlignHorizontalJustifyCenter },
+  { pos: "right", label: "Right", Icon: AlignHorizontalJustifyEnd },
+] as const;
+const V_ALIGN = [
+  { pos: "top", label: "Top", Icon: AlignVerticalJustifyStart },
+  { pos: "middle", label: "Middle", Icon: AlignVerticalJustifyCenter },
+  { pos: "bottom", label: "Bottom", Icon: AlignVerticalJustifyEnd },
+] as const;
 
 const inputCls =
   "w-full border-2 border-black px-2 py-1 text-xs font-medium bg-white outline-none focus:border-[#024BAB]";
@@ -211,6 +234,10 @@ export function IdCardDesigner() {
   const [error, setError] = useState("");
   const [showLibrary, setShowLibrary] = useState(false);
   const drag = useRef<Drag | null>(null);
+  const [snapOn, setSnapOn] = useState(true);
+  const [gridOn, setGridOn] = useState(false);
+  const [edgeGap, setEdgeGap] = useState(3); // mm kept free at the card's edges by the position buttons
+  const [guides, setGuides] = useState<Guide[]>([]);
 
   // ── undo / redo: snapshots of the whole design; a quick run of edits (a drag, typing) counts as one step ──
   const tplRef = useRef<IdCardTemplate | null>(null);
@@ -469,12 +496,14 @@ export function IdCardDesigner() {
     });
   };
 
-  const align = (id: string, how: "h" | "v" | "full") => {
-    const e = cur?.elements.find((x) => x.id === id);
-    if (!e) return;
-    if (how === "h") patchEl(id, { x: round((100 - e.w) / 2) });
-    else if (how === "v") patchEl(id, { y: round((100 - e.h) / 2) });
-    else patchEl(id, { x: 0, w: 100 });
+  const place = (el: IdEl, pos: { h?: HPos; v?: VPos }) => {
+    if (!template) return;
+    const isTextEl = el.kind === "text" || el.kind === "field";
+    patchEl(el.id, {
+      ...placeOnCard(el, cardDims(template), pos, edgeGap),
+      // the box is often wider than its words, so the words have to go to that side too
+      ...(isTextEl && pos.h ? { align: pos.h } : {}),
+    });
   };
 
   const save = async () => {
@@ -517,33 +546,63 @@ export function IdCardDesigner() {
   const Wpx = w * PX_PER_MM * zoom;
   const Hpx = h * PX_PER_MM * zoom;
 
+  const othersOf = (id: string) => cur.elements.filter((x) => x.id !== id && x.visible);
+
   // ── drag / resize on the canvas ──
   const startDrag = (e: React.PointerEvent, el: IdEl, mode: Drag["mode"]) => {
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     setSelId(el.id);
-    drag.current = { id: el.id, mode, sx: e.clientX, sy: e.clientY, ox: el.x, oy: el.y, ow: el.w, oh: el.h };
+    drag.current = { id: el.id, mode, sx: e.clientX, sy: e.clientY, ox: el.x, oy: el.y, ow: el.w, oh: el.h, moved: false };
   };
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
+    // a click with a shaky hand must not move anything
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 3) return;
+    d.moved = true;
+    const el = cur.elements.find((x) => x.id === d.id);
+    if (!el) return;
     const dx = ((e.clientX - d.sx) / Wpx) * 100;
     const dy = ((e.clientY - d.sy) / Hpx) * 100;
-    if (d.mode === "move") patchEl(d.id, { x: round(d.ox + dx), y: round(d.oy + dy) });
-    else patchEl(d.id, { w: Math.max(0.5, round(d.ow + dx)), h: Math.max(0.5, round(d.oh + dy)) });
+    const free: IdEl =
+      d.mode === "move"
+        ? { ...el, x: round(d.ox + dx), y: round(d.oy + dy) }
+        : { ...el, w: Math.max(0.5, round(d.ow + dx)), h: Math.max(0.5, round(d.oh + dy)) };
+    if (!snapOn || e.altKey) {
+      setGuides([]);
+      patchEl(d.id, d.mode === "move" ? { x: free.x, y: free.y } : { w: free.w, h: free.h });
+      return;
+    }
+    const tol = SNAP_PX / (PX_PER_MM * zoom);
+    const near = othersOf(d.id);
+    const patch =
+      d.mode === "move"
+        ? snapMove(free, { w, h }, near, edgeGap, tol)
+        : snapResize(free, { w, h }, near, edgeGap, tol);
+    patchEl(d.id, patch);
+    setGuides(guidesFor({ ...free, ...patch }, { w, h }, near, edgeGap));
   };
   const onUp = () => {
     drag.current = null;
+    setGuides([]);
   };
   const onKey = (e: React.KeyboardEvent, el: IdEl) => {
     const step = e.shiftKey ? 2 : 0.5;
-    if (e.key === "ArrowLeft") patchEl(el.id, { x: el.x - step });
-    else if (e.key === "ArrowRight") patchEl(el.id, { x: el.x + step });
-    else if (e.key === "ArrowUp") patchEl(el.id, { y: el.y - step });
-    else if (e.key === "ArrowDown") patchEl(el.id, { y: el.y + step });
-    else if (e.key === "Delete" || e.key === "Backspace") removeEl(el.id);
+    const nudge = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (nudge) {
+      const to = { x: el.x + nudge[0], y: el.y + nudge[1] };
+      patchEl(el.id, to);
+      if (snapOn) setGuides(guidesFor({ ...el, ...to }, { w, h }, othersOf(el.id), edgeGap)); // shown until the key is released
+    } else if (e.key === "Delete" || e.key === "Backspace") removeEl(el.id);
     else return;
     e.preventDefault();
+  };
+
+  const isAt = (pos: { h?: HPos; v?: VPos }) => {
+    if (!sel) return false;
+    const to = placeOnCard(sel, { w, h }, pos, edgeGap);
+    return (to.x === undefined || Math.abs(to.x - sel.x) < 0.05) && (to.y === undefined || Math.abs(to.y - sel.y) < 0.05);
   };
 
   const isText = sel && (sel.kind === "text" || sel.kind === "field");
@@ -784,7 +843,7 @@ export function IdCardDesigner() {
 
         {/* Centre: canvas */}
         <div className="border-2 border-black bg-[#E5E7EB] min-w-0">
-          <div className="flex items-center justify-center gap-1.5 p-2 border-b-2 border-black bg-white">
+          <div className="flex flex-wrap items-center justify-center gap-1.5 p-2 border-b-2 border-black bg-white">
             <button onClick={() => stepZoom(1 / 1.2)} title="Zoom out" className="p-1.5 border-2 border-black bg-white hover:bg-[#024BAB]/10">
               <ZoomOut className="w-4 h-4" />
             </button>
@@ -805,6 +864,28 @@ export function IdCardDesigner() {
             <button onClick={() => setZoomSel(1)} title="Real card size" className="px-2.5 py-1.5 text-xs font-bold border-2 border-black bg-white hover:bg-[#024BAB]/10">
               100%
             </button>
+            <button
+              onClick={() => setSnapOn((v) => !v)}
+              aria-pressed={snapOn}
+              title="Stick to the card and other elements while dragging, and show guide lines (hold Alt to skip)"
+              className={cn(
+                "ml-2 px-2.5 py-1.5 text-xs font-bold border-2 border-black flex items-center gap-1",
+                snapOn ? "bg-[#024BAB] text-white" : "bg-white hover:bg-[#024BAB]/10",
+              )}
+            >
+              <Magnet className="w-3.5 h-3.5" /> Snap
+            </button>
+            <button
+              onClick={() => setGridOn((v) => !v)}
+              aria-pressed={gridOn}
+              title={`Show a ${GRID_MM} mm grid (never printed)`}
+              className={cn(
+                "px-2.5 py-1.5 text-xs font-bold border-2 border-black flex items-center gap-1",
+                gridOn ? "bg-[#024BAB] text-white" : "bg-white hover:bg-[#024BAB]/10",
+              )}
+            >
+              <Grid3x3 className="w-3.5 h-3.5" /> Grid
+            </button>
           </div>
           <div ref={canvasRef} className="p-4 overflow-auto" style={{ maxHeight: Math.max(420, avail.h + 40) }}>
             <div className="mx-auto" style={{ width: Wpx, height: Hpx }}>
@@ -812,6 +893,33 @@ export function IdCardDesigner() {
                 <div style={{ transform: `scale(${zoom})`, transformOrigin: "top left", position: "absolute", left: 0, top: 0 }}>
                   <IdCardView template={template} side={side} employee={previewEmp} company={company} qrMap={qrMap} />
                 </div>
+                {gridOn && (
+                  <svg className="absolute inset-0 pointer-events-none" width={Wpx} height={Hpx} aria-hidden>
+                    {(["x", "y"] as const).flatMap((axis) => {
+                      const size = axis === "x" ? w : h;
+                      const px = PX_PER_MM * zoom;
+                      // counted from the centre, so the middle of the card is always on a line
+                      const n = Math.floor(size / 2 / GRID_MM);
+                      return Array.from({ length: n * 2 + 1 }, (_, i) => {
+                        const at = (size / 2 + (i - n) * GRID_MM) * px;
+                        const mid = i === n;
+                        // white under blue: visible on light and dark cards
+                        return [3, 1].map((sw) => (
+                          <line
+                            key={`${axis}${i}${sw}`}
+                            x1={axis === "x" ? at : 0}
+                            x2={axis === "x" ? at : Wpx}
+                            y1={axis === "y" ? at : 0}
+                            y2={axis === "y" ? at : Hpx}
+                            stroke={sw === 3 ? "#fff" : "#024BAB"}
+                            strokeWidth={sw}
+                            opacity={sw === 3 ? 0.15 : mid ? 0.8 : 0.3}
+                          />
+                        ));
+                      });
+                    })}
+                  </svg>
+                )}
                 {/* hit boxes */}
                 <div className="absolute inset-0" onPointerDown={() => setSelId(null)}>
                   {cur.elements.map((el) => {
@@ -821,9 +929,12 @@ export function IdCardDesigner() {
                         key={el.id}
                         tabIndex={0}
                         onKeyDown={(e) => onKey(e, el)}
+                        onKeyUp={() => setGuides([])}
+                        onBlur={() => setGuides([])}
                         onPointerDown={(e) => startDrag(e, el, "move")}
                         onPointerMove={onMove}
                         onPointerUp={onUp}
+                        onPointerCancel={onUp}
                         style={{
                           position: "absolute",
                           left: `${el.x}%`,
@@ -843,6 +954,7 @@ export function IdCardDesigner() {
                             onPointerDown={(e) => startDrag(e, el, "resize")}
                             onPointerMove={onMove}
                             onPointerUp={onUp}
+                        onPointerCancel={onUp}
                             style={{
                               position: "absolute",
                               right: -6,
@@ -860,10 +972,25 @@ export function IdCardDesigner() {
                     );
                   })}
                 </div>
+                {/* guide lines */}
+                {guides.map((g) => (
+                  <div
+                    key={`${g.axis}${g.at}`}
+                    data-guide={g.axis}
+                    className="absolute pointer-events-none bg-[#ec4899]"
+                    style={{
+                      boxShadow: "0 0 0 0.5px rgba(255,255,255,.8)",
+                      ...(g.axis === "x"
+                        ? { left: `${g.at}%`, top: `${g.from}%`, height: `${g.to - g.from}%`, width: 2, marginLeft: -1 }
+                        : { top: `${g.at}%`, left: `${g.from}%`, width: `${g.to - g.from}%`, height: 2, marginTop: -1 }),
+                    }}
+                  />
+                ))}
               </div>
             </div>
             <p className="text-[11px] text-muted-foreground text-center mt-3">
               Drag an element to move it, drag the blue corner to resize, arrow keys nudge (Shift = bigger steps).
+              Pink lines show when it lines up; hold Alt to move freely.
               Zoom with the buttons or Ctrl / Cmd + scroll. Ctrl / Cmd + Z undoes.
             </p>
           </div>
@@ -902,16 +1029,53 @@ export function IdCardDesigner() {
                 <Num label="Width %" value={sel.w} min={0.2} onChange={(v) => patchEl(sel.id, { w: v })} />
                 <Num label="Height %" value={sel.h} min={0.2} onChange={(v) => patchEl(sel.id, { h: v })} />
               </div>
-              <div className="flex gap-1.5">
-                <button title="Centre horizontally on the card" onClick={() => align(sel.id, "h")} className={cn(iconBtn, "flex-1 flex justify-center")}>
-                  <AlignHorizontalJustifyCenter className="w-4 h-4" />
-                </button>
-                <button title="Centre vertically on the card" onClick={() => align(sel.id, "v")} className={cn(iconBtn, "flex-1 flex justify-center")}>
-                  <AlignVerticalJustifyCenter className="w-4 h-4" />
-                </button>
-                <button title="Full card width" onClick={() => align(sel.id, "full")} className={cn(iconBtn, "flex-1 flex justify-center")}>
-                  <MoveHorizontal className="w-4 h-4" />
-                </button>
+              <div>
+                <p className={labelCls}>Position on card</p>
+                <div className="flex gap-2">
+                  <div className="grid grid-cols-3 border-2 border-black bg-white shrink-0">
+                    {V_ALIGN.flatMap((v) =>
+                      H_ALIGN.map((c) => {
+                        const on = isAt({ h: c.pos, v: v.pos });
+                        const name = v.pos === "middle" && c.pos === "center" ? "Centre of the card" : `${v.label} ${c.label.toLowerCase()}`;
+                        return (
+                          <button
+                            key={v.pos + c.pos}
+                            title={name}
+                            aria-label={name}
+                            aria-pressed={on}
+                            onClick={() => place(sel, { h: c.pos, v: v.pos })}
+                            className="w-7 h-7 flex items-center justify-center hover:bg-[#024BAB]/15"
+                          >
+                            <span className={cn("block", on ? "w-3.5 h-3.5 bg-[#024BAB]" : "w-2 h-2 bg-black/35")} />
+                          </button>
+                        );
+                      }),
+                    )}
+                  </div>
+                  <div className="flex-1 grid grid-cols-3 gap-1">
+                    {H_ALIGN.map(({ pos, label, Icon }) => (
+                      <button key={pos} title={`${label} of the card`} aria-label={`${label} of the card`} aria-pressed={isAt({ h: pos })} onClick={() => place(sel, { h: pos })} className={cn(iconBtn, "flex items-center justify-center", isAt({ h: pos }) && "bg-[#024BAB] text-white hover:bg-[#024BAB]")}>
+                        <Icon className="w-4 h-4" />
+                      </button>
+                    ))}
+                    {V_ALIGN.map(({ pos, label, Icon }) => (
+                      <button key={pos} title={`${label} of the card`} aria-label={`${label} of the card`} aria-pressed={isAt({ v: pos })} onClick={() => place(sel, { v: pos })} className={cn(iconBtn, "flex items-center justify-center", isAt({ v: pos }) && "bg-[#024BAB] text-white hover:bg-[#024BAB]")}>
+                        <Icon className="w-4 h-4" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 mt-2 items-end">
+                  <Num label="Edge gap (mm)" value={edgeGap} min={0} max={15} step={0.5} onChange={(v) => setEdgeGap(Math.min(15, Math.max(0, v)))} />
+                  <div className="flex gap-1">
+                    <button title="Full card width" aria-label="Full card width" onClick={() => patchEl(sel.id, { x: 0, w: 100 })} className={cn(iconBtn, "flex-1 flex justify-center")}>
+                      <MoveHorizontal className="w-4 h-4" />
+                    </button>
+                    <button title="Full card height" aria-label="Full card height" onClick={() => patchEl(sel.id, { y: 0, h: 100 })} className={cn(iconBtn, "flex-1 flex justify-center")}>
+                      <MoveVertical className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
               </div>
               <div>
                 <label className={labelCls}>Rotate {Math.round(sel.rotate)}°</label>

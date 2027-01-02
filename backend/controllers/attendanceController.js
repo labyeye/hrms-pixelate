@@ -7,6 +7,7 @@ const DeductionRule = require("../models/DeductionRule");
 const AttendanceBalance = require("../models/AttendanceBalance");
 const LateApproval = require("../models/LateApproval");
 const { isHolidayDate, holidayResolver } = require("./holidayController");
+const { halfHolidayLookup, workWindow, toMin } = require("../utils/halfHoliday");
 const { safePagination } = require("../middleware/validate");
 const { sendAttendanceStatus, notifyHrPunch } = require("../services/whatsappService");
 const { validateMagicBytes, saveAttendanceSelfieBuffer } = require("../middleware/upload");
@@ -139,9 +140,17 @@ async function calcEarlyLeaving(emp, checkOutISO, companyId) {
   const endTimeStr = shift?.endTime;
   if (!endTimeStr) return false;
 
-  const graceMinutes = await getGraceMinutes(companyId || emp.company);
+  const company = companyId || emp.company;
+  const graceMinutes = await getGraceMinutes(company);
   const checkOutUTC = new Date(checkOutISO).getTime();
-  const earlyMs = shiftEndUTC(endTimeStr, checkOutISO) - checkOutUTC;
+  let endUTC = shiftEndUTC(endTimeStr, checkOutISO);
+  const half = shift.startTime && (await halfHolidayLookup(company, checkOutISO))(emp, checkOutISO);
+  if (half) {
+    const [from, to] = [toMin(shift.startTime), toMin(endTimeStr)];
+    const normalEnd = workWindow(from, to).end;
+    endUTC -= (normalEnd - workWindow(from, to, half).end) * 60000;
+  }
+  const earlyMs = endUTC - checkOutUTC;
   return earlyMs > graceMinutes * 60000;
 }
 
@@ -164,13 +173,24 @@ async function shiftStartMinutes(emp, companyId) {
   return rule ? (rule.shiftStartHour ?? 9) * 60 + (rule.shiftStartMinute ?? 0) : null;
 }
 
+// Same order as shiftStartMinutes, for the end of the day.
+async function shiftEndMinutes(emp, companyId) {
+  const end = (await resolveShift(emp))?.endTime;
+  if (end) return toMin(end);
+  const rule = await DeductionRule.findOne({ company: companyId }).select("shiftEndHour shiftEndMinute");
+  return (rule?.shiftEndHour ?? 18) * 60 + (rule?.shiftEndMinute ?? 0);
+}
+
 // Minutes the check-in was past shift start (negative/0 if on time or no shift).
 async function computeMinutesLate(employeeId, checkIn, companyId) {
   const emp = await Employee.findById(employeeId).select(
-    "shift isCustomShift customShift company",
+    "shift isCustomShift customShift company department",
   );
-  const start = emp ? await shiftStartMinutes(emp, companyId) : null;
+  let start = emp ? await shiftStartMinutes(emp, companyId) : null;
   if (start === null) return 0;
+  const company = companyId || emp.company;
+  const half = (await halfHolidayLookup(company, checkIn))(emp, checkIn);
+  if (half?.halfDay === "first_half") start = workWindow(start, await shiftEndMinutes(emp, company), half).start;
   const ist = new Date(new Date(checkIn).getTime() + IST_OFFSET_MS);
   return ist.getUTCHours() * 60 + ist.getUTCMinutes() - start;
 }
@@ -226,6 +246,41 @@ async function statusForCheckIn(employeeId, companyId, date, checkIn) {
     status === "late" &&
     (await handleLateAllowance(employeeId, companyId, date, checkIn));
   return { status, approvalPending };
+}
+
+// Late and left-early marks of one day again, after its half-day holiday changed. Days HR set by hand stay.
+async function recheckDay(companyId, employeeIds, day) {
+  const rows = await Attendance.find({
+    employee: { $in: employeeIds },
+    date: { $gte: new Date(day.getTime() - 12 * 3600000), $lt: new Date(day.getTime() + 12 * 3600000) },
+    checkIn: { $ne: null },
+    status: { $in: ["present", "late"] },
+    statusLocked: { $ne: true },
+  });
+  for (const row of rows) {
+    const status = await resolveStatus(row.employee, row.checkIn, "present", companyId);
+    if (status !== row.status) {
+      if (status === "late") {
+        row.approvalPending = await handleLateAllowance(row.employee, companyId, row.date, row.checkIn);
+      } else if (row.approvalPending) {
+        row.approvalPending = false;
+        await LateApproval.deleteMany({ employee: row.employee, date: row.date, status: "pending" });
+      } else if (new Date().getMonth() === row.checkIn.getMonth()) {
+        // it had used up one allowed late day of this month: give it back
+        const balance = await AttendanceBalance.getOrCreateCurrentMonth(row.employee, companyId);
+        if (balance.lateUsed > 0) {
+          balance.lateUsed -= 1;
+          await balance.save();
+        }
+      }
+      row.status = status;
+    }
+    if (row.checkOut) {
+      const emp = await Employee.findById(row.employee).select("shift isCustomShift customShift company department");
+      row.earlyLeaving = await calcEarlyLeaving(emp, row.checkOut.toISOString(), companyId);
+    }
+    if (row.isModified()) await row.save();
+  }
 }
 
 // HR settled a pending day by editing the attendance itself: take it out of the approval queue too.
@@ -1279,8 +1334,8 @@ const updateAttendance = asyncHandler(async (req, res) => {
 
   // Load employee with shift for OT calculation
   const empForOT = await Employee.findById(record.employee._id)
-    .populate("shift", "endTime")
-    .select("otEnabled shift isCustomShift customShift company");
+    .populate("shift", "startTime endTime")
+    .select("otEnabled shift isCustomShift customShift company department");
 
   const before = {
     status: record.status,
@@ -1726,6 +1781,7 @@ module.exports = {
   getDailySummary,
   getTimingInsights,
   handleLateAllowance,
+  recheckDay,
   statusForCheckIn,
   resolveStatus,
   closePendingApproval,

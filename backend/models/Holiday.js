@@ -15,6 +15,10 @@ const holidaySchema = new mongoose.Schema(
       default: "national",
     },
     description: { type: String },
+    // Which half is free. Not set = the whole day.
+    halfDay: { type: String, enum: ["first_half", "second_half", null], default: null },
+    // "HH:MM" when work starts (first half free) or ends (second half free). Empty = middle of each person's shift.
+    halfDayTime: { type: String, default: "" },
     // Who the holiday applies to: whole company, selected departments, or a list of employees.
     scope: {
       type: String,

@@ -61,7 +61,25 @@ const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const iso = (y: number, m: number, d: number) =>
   `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
-const EMPTY_FORM = { name: '', date: '', type: 'national', description: '' };
+const EMPTY_FORM = {
+  name: '',
+  date: '',
+  type: 'national',
+  description: '',
+  halfDay: '',
+  halfDayTime: '',
+};
+const HALF_OPTIONS = [
+  { value: '', label: 'Full day' },
+  { value: 'second_half', label: 'Second half off' },
+  { value: 'first_half', label: 'First half off' },
+];
+const halfLabel = (h: any) =>
+  !h.halfDay
+    ? ''
+    : h.halfDay === 'first_half'
+      ? `Half day: first half off${h.halfDayTime ? `, work starts ${h.halfDayTime}` : ''}`
+      : `Half day: second half off${h.halfDayTime ? `, work ends ${h.halfDayTime}` : ''}`;
 
 export default function HolidaysScreen() {
   const navigation = useNavigation<any>();
@@ -112,6 +130,8 @@ export default function HolidaysScreen() {
       date: h.date ? h.date.slice(0, 10) : '',
       type: h.type || 'national',
       description: h.description || '',
+      halfDay: h.halfDay || '',
+      halfDayTime: h.halfDayTime || '',
     });
     setShowForm(true);
   };
@@ -125,6 +145,13 @@ export default function HolidaysScreen() {
   const handleSubmit = async () => {
     if (!form.name.trim() || !form.date) {
       Alert.alert('Validation', 'Name and date are required');
+      return;
+    }
+    if (
+      form.halfDayTime &&
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(form.halfDayTime)
+    ) {
+      Alert.alert('Validation', 'Write the time like 14:00');
       return;
     }
     setSaving(true);
@@ -214,12 +241,14 @@ export default function HolidaysScreen() {
               'Date (YYYY-MM-DD)',
               'Type (national/optional/restricted)',
               'Description',
+              'Half day (first/second)',
             ]}
             example={[
               'Republic Day',
               `${year}-01-26`,
               'national',
               'Public holiday',
+              '',
             ]}
             onRows={async rows => {
               let ok = 0;
@@ -229,6 +258,9 @@ export default function HolidaysScreen() {
                 const type = String(
                   r['Type (national/optional/restricted)'] || 'national',
                 ).toLowerCase();
+                const half = String(r['Half day (first/second)'] || '')
+                  .trim()
+                  .toLowerCase();
                 if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
                 try {
                   await holidayAPI.create({
@@ -238,6 +270,11 @@ export default function HolidaysScreen() {
                       ? type
                       : 'national',
                     description: String(r['Description'] || ''),
+                    halfDay: half.startsWith('first')
+                      ? 'first_half'
+                      : half.startsWith('second')
+                        ? 'second_half'
+                        : '',
                   });
                   ok++;
                 } catch {}
@@ -266,6 +303,7 @@ export default function HolidaysScreen() {
               },
               { header: 'Holiday', value: (h: any) => h.name },
               { header: 'Type', value: (h: any) => h.type },
+              { header: 'Half day', value: (h: any) => halfLabel(h) },
               { header: 'Description', value: (h: any) => h.description || '' },
             ]}
           />
@@ -473,6 +511,9 @@ export default function HolidaysScreen() {
                           {d.toLocaleDateString('en-IN', { weekday: 'long' })}
                         </Text>
                       </View>
+                      {item.halfDay ? (
+                        <Text style={styles.desc}>{halfLabel(item)}</Text>
+                      ) : null}
                     </View>
                   </TouchableOpacity>
                 );
@@ -534,6 +575,9 @@ export default function HolidaysScreen() {
                       >
                         {sentence(h.type)}
                       </Text>
+                      {h.halfDay ? (
+                        <Text style={styles.desc}>{halfLabel(h)}</Text>
+                      ) : null}
                       {h.description ? (
                         <Text style={styles.desc}>{h.description}</Text>
                       ) : null}
@@ -643,6 +687,65 @@ export default function HolidaysScreen() {
                     ))}
                   </View>
                 </View>
+                <View>
+                  <Text style={styles.fieldLabel}>Full day or half day</Text>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                      marginTop: 6,
+                    }}
+                  >
+                    {HALF_OPTIONS.map(o => (
+                      <TouchableOpacity
+                        key={o.value}
+                        style={[
+                          styles.selChip,
+                          form.halfDay === o.value && {
+                            backgroundColor: C.primary,
+                            borderColor: C.primary,
+                          },
+                        ]}
+                        onPress={() =>
+                          setForm(p => ({
+                            ...p,
+                            halfDay: o.value,
+                            halfDayTime: '',
+                          }))
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.selChipText,
+                            form.halfDay === o.value && { color: C.white },
+                          ]}
+                        >
+                          {o.label}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+                {form.halfDay ? (
+                  <View>
+                    <Text style={styles.fieldLabel}>
+                      {form.halfDay === 'first_half'
+                        ? 'Work starts at (24-hour, optional)'
+                        : 'Work ends at (24-hour, optional)'}
+                    </Text>
+                    <TextInput
+                      style={styles.fieldInput}
+                      value={form.halfDayTime}
+                      onChangeText={v =>
+                        setForm(p => ({ ...p, halfDayTime: v.trim() }))
+                      }
+                      placeholder="Empty = middle of the shift"
+                      placeholderTextColor={C.textLight}
+                      maxLength={5}
+                    />
+                  </View>
+                ) : null}
                 <View>
                   <Text style={styles.fieldLabel}>Description</Text>
                   <TextInput

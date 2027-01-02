@@ -81,7 +81,7 @@ router.get(
         .select("employee status approvalPending")
         .lean(),
       Holiday.findOne({ company: req.user.company, date: around(date), scope: "all", isActive: { $ne: false } })
-        .select("name")
+        .select("name halfDay")
         .lean(),
     ]);
     // Out-of-office punches wait for HR: not absent until resolved (same as getDailySummary).
@@ -104,7 +104,7 @@ router.get(
       data: {
         date,
         scope: self ? "self" : "company",
-        holiday: holiday?.name || null,
+        holiday: holiday ? `${holiday.name}${holiday.halfDay ? " (half day)" : ""}` : null,
         counts,
         absent: list("absent"),
         on_leave: list("on_leave"),

@@ -11,6 +11,7 @@ const { sendSalaryPaid } = require("../services/whatsappService");
 const { generatePayslipPdf } = require("../services/pdfService");
 const Setting = require("../models/Setting");
 const { getEffectiveShift } = require("../utils/shiftUtils");
+const { halfHolidayLookup, workWindow } = require("../utils/halfHoliday");
 
 const PAYROLL_STATUS = ["processed", "paid", "cancelled"];
 
@@ -235,6 +236,7 @@ const processPayroll = asyncHandler(async (req, res) => {
   const attByEmp = groupByEmployee(attRows);
   const txByEmp = groupByEmployee(txRows);
   const loansByEmp = groupByEmployee(loanRows);
+  const halfHolidayOf = await halfHolidayLookup(req.user.company, startDate, endDate);
 
   for (const emp of employees) {
     if (alreadyProcessed.has(String(emp._id))) {
@@ -309,11 +311,15 @@ const processPayroll = asyncHandler(async (req, res) => {
 
     for (const a of attendances) {
       if (a.status === "holiday" || a.status === "weekend") continue;
+      // Half-day holiday: the free half is paid, so only half a day can be lost.
+      const half = halfHolidayOf(emp, a.date);
+      const dayPart = half ? 0.5 : 1;
       if (a.status === "on_leave") {
         leaveDays++;
         // If salary should be deducted for this leave (unpaid), count as absent
         if (a.leaveDeductSalary !== false) {
-          absentCount++;
+          absentCount += dayPart;
+          if (half) totalWorkHours += shiftHoursPerDay / 2;
         } else {
           // Paid leave: count as present with full shift hours
           presentDays++;
@@ -322,13 +328,14 @@ const processPayroll = asyncHandler(async (req, res) => {
         continue;
       }
       if (a.status === "absent") {
-        if (!a.approvalPending) absentCount++; // pending approval is not an absence yet
+        if (half) totalWorkHours += shiftHoursPerDay / 2;
+        if (!a.approvalPending) absentCount += dayPart; // pending approval is not an absence yet
         continue;
       }
 
       if (a.status === "half_day") {
         // Credit full shift hours; halfDayDeduction subtracts half below — shown explicitly.
-        halfDayCount++;
+        halfDayCount += dayPart;
         presentDays++;
         totalWorkHours += shiftHoursPerDay;
         if (a.overtime && a.overtime > 0) attendanceOTHours += a.overtime;
@@ -347,6 +354,10 @@ const processPayroll = asyncHandler(async (req, res) => {
       const shiftStartUTC = new Date(
         istMidnight + (shiftH * 60 + shiftM) * 60_000,
       );
+      const shiftWindow = workWindow(shiftH * 60 + shiftM, shiftEndH * 60 + shiftEndM);
+      const work = workWindow(shiftH * 60 + shiftM, shiftEndH * 60 + shiftEndM, half);
+      const workStartMs = istMidnight + work.start * 60_000;
+      const freeAtEndMs = (shiftWindow.end - work.end) * 60_000; // paid without working
       const shiftEndUTC = new Date(
         istMidnight + (shiftEndH * 60 + shiftEndM) * 60_000,
       );
@@ -360,7 +371,7 @@ const processPayroll = asyncHandler(async (req, res) => {
         // shows as an explicit line item rather than silently reducing earnedBasic.
         const effectiveFrom = shiftStartUTC.getTime();
         // Regular hours capped at shift end; OT tracked separately below.
-        const effectiveOut = Math.min(rawOut, shiftEndMs);
+        const effectiveOut = Math.min(rawOut + freeAtEndMs, shiftEndMs);
         const fullHours = Math.max(
           0,
           (effectiveOut - effectiveFrom) / 3_600_000,
@@ -379,7 +390,7 @@ const processPayroll = asyncHandler(async (req, res) => {
           // Hours lost = time between shift start and actual check-in
           const hoursLate = Math.max(
             0,
-            (rawIn - shiftStartUTC.getTime()) / 3_600_000,
+            (rawIn - workStartMs) / 3_600_000,
           );
           lateHoursLost += hoursLate;
         }
@@ -394,7 +405,7 @@ const processPayroll = asyncHandler(async (req, res) => {
           const rawIn = new Date(a.checkIn).getTime();
           const hoursLate = Math.max(
             0,
-            (rawIn - shiftStartUTC.getTime()) / 3_600_000,
+            (rawIn - workStartMs) / 3_600_000,
           );
           lateHoursLost += hoursLate;
         }
@@ -874,6 +885,7 @@ async function buildPayrollPreviews(companyId, m, y, employeeIds) {
   const attByEmp = groupBy(allAtt);
   const txByEmp = groupBy(allTx);
   const loansByEmp = groupBy(allLoans);
+  const halfHolidayOf = await halfHolidayLookup(companyId, startDate, endDate);
   const processedSet = new Set(existing.map((r) => String(r.employee)));
 
   const previews = [];
@@ -925,10 +937,14 @@ async function buildPayrollPreviews(companyId, m, y, employeeIds) {
 
     for (const a of attendances) {
       if (a.status === "holiday" || a.status === "weekend") continue;
+      // Half-day holiday: the free half is paid, so only half a day can be lost.
+      const half = halfHolidayOf(emp, a.date);
+      const dayPart = half ? 0.5 : 1;
       if (a.status === "on_leave") {
         leaveDays++;
         if (a.leaveDeductSalary !== false) {
-          absentCount++;
+          absentCount += dayPart;
+          if (half) totalWorkHours += shiftHoursPerDay / 2;
         } else {
           presentDays++;
           totalWorkHours += shiftHoursPerDay;
@@ -936,11 +952,12 @@ async function buildPayrollPreviews(companyId, m, y, employeeIds) {
         continue;
       }
       if (a.status === "absent") {
-        if (!a.approvalPending) absentCount++; // pending approval is not an absence yet
+        if (half) totalWorkHours += shiftHoursPerDay / 2;
+        if (!a.approvalPending) absentCount += dayPart; // pending approval is not an absence yet
         continue;
       }
       if (a.status === "half_day") {
-        halfDayCount++;
+        halfDayCount += dayPart;
         presentDays++;
         totalWorkHours += shiftHoursPerDay;
         if (a.overtime > 0) attendanceOTHours += a.overtime;
@@ -956,6 +973,10 @@ async function buildPayrollPreviews(companyId, m, y, employeeIds) {
       const shiftStartUTC = new Date(
         istMidnight + (shiftH * 60 + shiftM) * 60_000,
       );
+      const shiftWindow = workWindow(shiftH * 60 + shiftM, shiftEndH * 60 + shiftEndM);
+      const work = workWindow(shiftH * 60 + shiftM, shiftEndH * 60 + shiftEndM, half);
+      const workStartMs = istMidnight + work.start * 60_000;
+      const freeAtEndMs = (shiftWindow.end - work.end) * 60_000; // paid without working
       const shiftEndUTC = new Date(
         istMidnight + (shiftEndH * 60 + shiftEndM) * 60_000,
       );
@@ -965,7 +986,7 @@ async function buildPayrollPreviews(companyId, m, y, employeeIds) {
         const rawOut = new Date(a.checkOut).getTime();
         const shiftEndMs = shiftEndUTC.getTime();
         const effectiveFrom = shiftStartUTC.getTime();
-        const effectiveOut = Math.min(rawOut, shiftEndMs);
+        const effectiveOut = Math.min(rawOut + freeAtEndMs, shiftEndMs);
         totalWorkHours += Math.max(
           0,
           (effectiveOut - effectiveFrom) / 3_600_000,
@@ -977,7 +998,7 @@ async function buildPayrollPreviews(companyId, m, y, employeeIds) {
           lateCount++;
           lateHoursLost += Math.max(
             0,
-            (rawIn - shiftStartUTC.getTime()) / 3_600_000,
+            (rawIn - workStartMs) / 3_600_000,
           );
         }
       } else if (a.checkIn) {
@@ -988,8 +1009,7 @@ async function buildPayrollPreviews(companyId, m, y, employeeIds) {
           lateCount++;
           lateHoursLost += Math.max(
             0,
-            (new Date(a.checkIn).getTime() - shiftStartUTC.getTime()) /
-              3_600_000,
+            (new Date(a.checkIn).getTime() - workStartMs) / 3_600_000,
           );
         }
       } else if (["present", "late"].includes(a.status)) {
