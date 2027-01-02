@@ -1196,7 +1196,7 @@ export default function SettingsPage() {
                     <InputField
                       label="Employee ID prefix"
                       name="employeeIdPrefix"
-                      value={settings?.employeeIdPrefix || "EMP"}
+                      value={settings?.employeeIdPrefix ?? "EMP"}
                       maxLength={6}
                       placeholder="EMP"
                       title="Letters only. New employees get e.g. EMP0001, or BSF1101 for prefix BSF"
